@@ -357,6 +357,25 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
       </div>
 
       <div class="settings-section">
+        <h3>Attend By</h3>
+        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">How soon the Subcontractor must arrive, counted from when the Work Order is generated. Business days are Monday to Friday; public holidays are not skipped.</small>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Emergency (hours)</label>
+            <input type="number" id="s_attendEmergencyHours" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label>Urgent (hours)</label>
+            <input type="number" id="s_attendUrgentHours" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label>Normal (business days)</label>
+            <input type="number" id="s_attendNormalDays" min="1" step="1">
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <h3>Deliverables</h3>
         <div class="form-grid">
           <div class="form-group">
@@ -529,6 +548,11 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
             </select>
             <div id="priorityErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
           </div>
+          <div class="form-group">
+            <label>Attend By <span style="font-weight:400;color:#9ca3af;">(optional)</span></label>
+            <input type="datetime-local" id="f_attendBy">
+            <small style="color:#9ca3af; font-size:11px;">Leave blank to work it out from Priority when the Work Order is generated.</small>
+          </div>
           <div class="form-group full" id="customCallGroup" style="display:none;">
             <label>Custom Call Type Description</label>
             <input type="text" id="f_customCall" placeholder="Describe the type of call-out">
@@ -682,8 +706,42 @@ let S = {
   sigName: '', sigPhone: '', sigEmail: '',
   delivHours: 24,
   staff: [],
-  invoiceText: ''
+  invoiceText: '',
+  attendEmergencyHours: 4, attendUrgentHours: 24, attendNormalDays: 5
 };
+
+function positiveOr(value, fallback) {
+  const n = Number(value);
+  return n > 0 ? n : fallback;
+}
+
+// The Attend By for a Work Order issued at `from` with the given Priority:
+// Emergency and Urgent count hours straight through, Normal counts business
+// days (Monday to Friday) at the same time of day. Public holidays are not
+// skipped; the Project Manager overrides the Attend By when one gets in the way.
+function attendByFor(priority, from) {
+  const t = new Date(from);
+  if (priority === 'Emergency') return new Date(t.getTime() + positiveOr(S.attendEmergencyHours, 4) * 3600e3);
+  if (priority === 'Urgent')    return new Date(t.getTime() + positiveOr(S.attendUrgentHours, 24) * 3600e3);
+  let days = positiveOr(S.attendNormalDays, 5);
+  while (days > 0) {
+    t.setDate(t.getDate() + 1);
+    const wd = t.getDay();
+    if (wd !== 0 && wd !== 6) days--;
+  }
+  return t;
+}
+
+// e.g. "Wed 23/12/2026, 10:00 am"
+function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const pad = n => String(n).padStart(2, '0');
+  const wd = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()];
+  const hr = d.getHours() % 12 || 12;
+  return `${wd} ${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}, ${hr}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'am' : 'pm'}`;
+}
 
 const DEFAULT_INVOICE_TEXT = 'Send Subcontractor Invoices to {invoice email}, quoting Work Order Number {number} and Site {site}.';
 
@@ -968,6 +1026,9 @@ function openSettings() {
   document.getElementById('s_sigPhone').value = S.sigPhone;
   document.getElementById('s_sigEmail').value = S.sigEmail;
   document.getElementById('s_delivHours').value = deliverablesDueHours();
+  document.getElementById('s_attendEmergencyHours').value = positiveOr(S.attendEmergencyHours, 4);
+  document.getElementById('s_attendUrgentHours').value = positiveOr(S.attendUrgentHours, 24);
+  document.getElementById('s_attendNormalDays').value = positiveOr(S.attendNormalDays, 5);
   document.getElementById('s_invoiceText').value = S.invoiceText || DEFAULT_INVOICE_TEXT;
   document.getElementById('staffList').innerHTML = (S.staff || []).map(staffRowHTML).join('');
   if (S.logo) {
@@ -1020,6 +1081,10 @@ function saveSettings() {
   S.staff = readStaffRows();
   const it = document.getElementById('s_invoiceText').value.trim();
   S.invoiceText = it === DEFAULT_INVOICE_TEXT ? '' : it;
+  for (const key of ['attendEmergencyHours', 'attendUrgentHours', 'attendNormalDays']) {
+    const n = parseInt(document.getElementById('s_' + key).value);
+    if (n > 0) S[key] = n;
+  }
   const dh = parseInt(document.getElementById('s_delivHours').value);
   if (dh > 0) S.delivHours = dh;
   if (changingStart) {
@@ -1087,7 +1152,7 @@ function clearForm() {
 }
 function resetFields() {
   ['f_pm','f_subName','f_subEmail','f_siteContact','f_siteName','f_siteAddr','f_sitePhone',
-   'f_desc','f_notes','f_customCall'].forEach(id => {
+   'f_desc','f_notes','f_customCall','f_attendBy'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -1201,6 +1266,9 @@ function collectWorkOrder() {
     callTypeSel, customCall: v('f_customCall'),
     callType: callTypeSel === 'Custom' ? v('f_customCall') : callTypeSel,
     priority: v('f_priority'),
+    attendBy: v('f_attendBy')
+      ? new Date(v('f_attendBy')).toISOString()
+      : attendByFor(v('f_priority'), Date.now()).toISOString(),
     desc: v('f_desc'), notes: v('f_notes'),
     recs: document.getElementById('cb_recs').checked,
     quote: document.getElementById('cb_quote').checked,
@@ -1281,7 +1349,7 @@ function renderWorkOrder(r) {
       </tr>
       <tr>
         <td class="lbl">Date</td><td>${h(r.date)}</td>
-        <td></td><td></td>
+        <td class="lbl" style="padding-left:28px;">Attend By</td><td><b>${h(fmtDateTime(r.attendBy))}</b></td>
       </tr>
       <tr>
         <td class="lbl">P.M.</td><td>${h(r.pm)}</td>
@@ -1380,6 +1448,7 @@ function useAsTemplate() {
   document.getElementById('f_desc').value      = '';
   document.getElementById('f_notes').value     = '';
   document.getElementById('f_priority').value  = '';
+  document.getElementById('f_attendBy').value  = '';
   document.getElementById('cb_recs').checked   = true;
   document.getElementById('cb_quote').checked  = false;
   initDate();
