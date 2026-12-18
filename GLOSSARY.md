@@ -24,6 +24,14 @@ _Avoid_: Location, property
 The company staff member responsible for a Work Order, who deals with its Subcontractor and approves its Variations.
 _Avoid_: PM (in prose), coordinator
 
+**Site Access Details**:
+What a Technician needs to get into and work safely at a Site, such as keys or codes, parking, hours, induction and known hazards.
+_Avoid_: Site notes, site info
+
+**Equipment**:
+A unit at a Site that a Work Order concerns, described by make, model and where it is in the building.
+_Avoid_: Asset, unit, system
+
 ## Work orders
 
 **Job**:
@@ -33,6 +41,22 @@ _Avoid_: Request, ticket
 **Work Order**:
 A numbered instruction to a Subcontractor to attend a Site and carry out described work, under the company's terms and conditions.
 _Avoid_: WO (in prose), job, ticket
+
+**Reported Fault**:
+The problem as the Client described it, before anyone has attended.
+_Avoid_: Description, issue, complaint
+
+**Scope of Work**:
+What the company wants the Subcontractor to do on a Work Order, which may differ from the Reported Fault.
+_Avoid_: Description, job description
+
+**Exclusion**:
+Work that a Work Order explicitly does not cover.
+_Avoid_: Out of scope
+
+**Attend By**:
+The date and time by which the Subcontractor must arrive at the Site, set from the Work Order's Priority unless the Project Manager changes it.
+_Avoid_: Deadline, ETA, SLA
 
 **Work Order Number**:
 The number that identifies exactly one Work Order and is never reused, even after it is Cancelled.
