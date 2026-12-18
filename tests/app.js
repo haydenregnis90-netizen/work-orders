@@ -19,10 +19,15 @@ async function fillWorkOrder(page, fields = {}) {
     siteName: 'Harbour View Hotel',
     siteAddr: '1 Example Street, Newcastle NSW 2300',
     desc: 'Split system in room 12 not cooling',
+    callType: 'Callout to site for business hours attendance',
+    priority: 'Normal',
     ...fields,
   };
   for (const [id, value] of Object.entries(values)) {
-    await page.locator(`#f_${id}`).fill(value);
+    const field = page.locator(`#f_${id}`);
+    const isSelect = await field.evaluate(el => el.tagName === 'SELECT');
+    if (isSelect) await field.selectOption(value);
+    else await field.fill(value);
   }
 }
 

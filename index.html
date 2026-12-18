@@ -483,7 +483,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
         <div class="form-grid">
           <div class="form-group">
             <label>Call Type</label>
-            <select id="f_callType" onchange="toggleCustom()">
+            <select id="f_callType" onchange="toggleCustom();onCallTypeChange()">
               <option value="Callout to site for after hours attendance">Callout – After Hours</option>
               <option value="Callout to site for business hours attendance">Callout – Business Hours</option>
               <option value="Scheduled Preventative Maintenance">Scheduled Preventative Maintenance</option>
@@ -495,12 +495,13 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
           </div>
           <div class="form-group">
             <label>Priority</label>
-            <select id="f_priority">
+            <select id="f_priority" onchange="hidePriorityErr()">
               <option value="">—</option>
               <option>Normal</option>
               <option>Urgent</option>
               <option>Emergency</option>
             </select>
+            <div id="priorityErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
           </div>
           <div class="form-group full" id="customCallGroup" style="display:none;">
             <label>Custom Call Type Description</label>
@@ -1034,7 +1035,48 @@ function validateForm() {
     toast('⚠ Please fill in the highlighted fields');
     return false;
   }
+  const priorityProblem = callTypePriorityProblem(
+    document.getElementById('f_callType').value,
+    document.getElementById('f_priority').value);
+  if (priorityProblem) {
+    showPriorityErr(priorityProblem);
+    return false;
+  }
+  hidePriorityErr();
   return true;
+}
+
+// Priority is required, and Emergency priority goes with an Emergency Callout
+// and nothing else, in both directions. Every other pairing is allowed.
+function callTypePriorityProblem(callType, priority) {
+  if (!priority) return 'Choose a Priority for this Work Order.';
+  const emergencyCall = callType === 'Emergency Callout';
+  if (priority === 'Emergency' && !emergencyCall)
+    return 'Emergency priority is only for an Emergency Callout. Choose Normal or Urgent, or change the Call Type.';
+  if (emergencyCall && priority !== 'Emergency')
+    return 'An Emergency Callout must have Emergency priority.';
+  return '';
+}
+
+function showPriorityErr(msg) {
+  const el = document.getElementById('priorityErr');
+  el.textContent = msg;
+  el.style.display = 'block';
+  const sel = document.getElementById('f_priority');
+  sel.style.borderColor = '#dc2626';
+  sel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast('⚠ ' + msg);
+}
+
+function hidePriorityErr() {
+  document.getElementById('priorityErr').style.display = 'none';
+  document.getElementById('f_priority').style.borderColor = '';
+}
+
+function onCallTypeChange() {
+  if (document.getElementById('f_callType').value === 'Emergency Callout')
+    document.getElementById('f_priority').value = 'Emergency';
+  hidePriorityErr();
 }
 
 function generateWO() {
