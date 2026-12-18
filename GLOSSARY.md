@@ -20,18 +20,30 @@ _Avoid_: Customer
 A physical location where work is carried out, with its own address and on-site contact.
 _Avoid_: Location, property
 
+**Project Manager**:
+The company staff member responsible for a Work Order, who deals with its Subcontractor and approves its Variations.
+_Avoid_: PM (in prose), coordinator
+
 ## Work orders
+
+**Job**:
+A Client's request for work at a Site, which may need several Work Orders, for example a quote, then the repair, then a follow-up.
+_Avoid_: Request, ticket
 
 **Work Order**:
 A numbered instruction to a Subcontractor to attend a Site and carry out described work, under the company's terms and conditions.
 _Avoid_: WO (in prose), job, ticket
+
+**Work Order Number**:
+The number that identifies exactly one Work Order and is never reused, even after it is Cancelled.
+_Avoid_: WO number, reference
 
 **Work Order Value**:
 The maximum amount, excluding GST, that the company authorises a Subcontractor to charge for a Work Order.
 _Avoid_: Price, quote, total
 
 **Variation**:
-A change to a Work Order's Value, which is only paid if approved in writing beforehand.
+A written approval of a Subcontractor Quote that raises the Value of an existing Work Order.
 _Avoid_: Extra, overrun
 
 **Call Type**:
@@ -42,6 +54,24 @@ _Avoid_: Job type, category
 How quickly the Subcontractor must respond to a Work Order: Normal, Urgent or Emergency.
 _Avoid_: Urgency, severity
 
+## Quotes and invoices
+
+**Subcontractor Quote**:
+A Subcontractor's price for work, given in answer to a Quote Request Work Order or for additional work found on site.
+_Avoid_: Quote (unqualified)
+
+**Client Quote**:
+The company's price for work, given to a Client.
+_Avoid_: Quote (unqualified)
+
+**Subcontractor Invoice**:
+A Subcontractor's request for payment from the company, which must quote the Work Order Number.
+_Avoid_: Invoice (unqualified), bill
+
+**Client Invoice**:
+The company's request for payment from a Client.
+_Avoid_: Invoice (unqualified), bill
+
 ## Work order life cycle
 
 **Issued**:
@@ -51,7 +81,7 @@ A Work Order that has been sent to its Subcontractor.
 A Work Order whose Subcontractor has been to the Site, but has not yet supplied the evidence of completion.
 
 **Completed**:
-A Work Order whose Subcontractor has supplied photos, a job report and an invoice quoting the Work Order number.
+A Work Order whose Subcontractor has supplied photos, a job report and a Subcontractor Invoice quoting the Work Order Number.
 _Avoid_: Done, finished (for a Work Order that has only been attended)
 
 **Cancelled**:
