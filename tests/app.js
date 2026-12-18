@@ -18,7 +18,7 @@ async function fillWorkOrder(page, fields = {}) {
     subName: 'Coolair Services',
     siteName: 'Harbour View Hotel',
     siteAddr: '1 Example Street, Newcastle NSW 2300',
-    desc: 'Split system in room 12 not cooling',
+    scope: 'Inspect and repair split system in room 12',
     callType: 'Callout to site for business hours attendance',
     priority: 'Normal',
     ...fields,
