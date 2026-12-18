@@ -359,9 +359,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
             <input type="number" id="s_currentWO" readonly>
           </div>
         </div>
-        <div style="margin-top:10px;">
-          <button class="btn btn-danger" onclick="resetCounter()" style="font-size:12px; padding:6px 14px;">↺ Reset counter to starting number</button>
-        </div>
+        <div id="s_startWOErr" role="alert" style="display:none; margin-top:10px; font-size:13px; color:#dc2626;"></div>
       </div>
 
       <div class="settings-section">
@@ -763,6 +761,7 @@ function saveHistoryEntry(data) {
   else H.unshift(data);
   H = H.slice(0, 50);
   S.lastIssuedWO = data.woNum;
+  S.highestIssuedWO = Math.max(S.highestIssuedWO || 0, data.woNum);
   persist();
   persistHistory();
 }
@@ -864,6 +863,7 @@ function initDate() {
 //  SETTINGS
 // ═══════════════════════════════════════
 function openSettings() {
+  document.getElementById('s_startWOErr').style.display = 'none';
   document.getElementById('s_name').value     = S.name;
   document.getElementById('s_abn').value      = S.abn;
   document.getElementById('s_phone').value    = S.phone;
@@ -890,7 +890,29 @@ function closeSettings() {
 function bgClickSettings(e) {
   if (e.target === document.getElementById('settingsOverlay')) closeSettings();
 }
+// The highest Work Order Number ever issued. A number is never reused, so the
+// starting number can only be set above it. Kept separately from history so
+// it survives Clear History; data saved before it existed falls back to the
+// numbers in history and how far the counter has moved.
+function highestUsedWO() {
+  return Math.max(
+    S.highestIssuedWO || 0,
+    S.lastIssuedWO || 0,
+    ...H.map(r => Number(r.woNum) || 0),
+    S.currentWO > S.startWO ? S.currentWO - 1 : 0
+  );
+}
+
 function saveSettings() {
+  const startErr = document.getElementById('s_startWOErr');
+  const ns  = parseInt(document.getElementById('s_startWO').value);
+  const changingStart = !isNaN(ns) && ns > 0 && ns !== S.startWO;
+  if (changingStart && ns <= highestUsedWO()) {
+    startErr.textContent = `Starting number must be above ${highestUsedWO()}, the highest Work Order Number already used. Nothing was saved.`;
+    startErr.style.display = 'block';
+    return;
+  }
+  startErr.style.display = 'none';
   S.name    = document.getElementById('s_name').value.trim();
   S.abn     = document.getElementById('s_abn').value.trim();
   S.phone   = document.getElementById('s_phone').value.trim();
@@ -902,8 +924,7 @@ function saveSettings() {
   S.sigName  = document.getElementById('s_sigName').value.trim();
   S.sigPhone = document.getElementById('s_sigPhone').value.trim();
   S.sigEmail = document.getElementById('s_sigEmail').value.trim();
-  const ns  = parseInt(document.getElementById('s_startWO').value);
-  if (!isNaN(ns) && ns > 0 && ns !== S.startWO) {
+  if (changingStart) {
     S.startWO = ns;
     S.currentWO = ns;
   }
@@ -913,13 +934,6 @@ function saveSettings() {
   const b = document.getElementById('setupBanner');
   if (b && S.name) b.remove();
   toast('Settings saved ✓');
-}
-function resetCounter() {
-  if (!confirm('Reset work order counter to starting number?')) return;
-  S.currentWO = S.startWO;
-  document.getElementById('s_currentWO').value = S.currentWO;
-  persist();
-  updateBadge();
 }
 function handleLogo(e) {
   const f = e.target.files[0];
