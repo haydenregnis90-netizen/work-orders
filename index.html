@@ -123,6 +123,8 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 .preview-overlay.reprint .issue-only { display: none; }
 .staff-row input { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; }
 .staff-row input:focus { outline: none; border-color: #1a3a5c; }
+.wo-access { margin: 0 0 14px; }
+.wo-access-text { white-space: pre-wrap; font-size: 12.5px; margin-top: 4px; }
 .wo-invoicing { margin: 10px 0 14px; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px; }
 .checkbox-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .checkbox-label {
@@ -519,6 +521,14 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
             <label>Site Phone</label>
             <input type="text" id="f_sitePhone" placeholder="Site phone number">
           </div>
+          <div class="form-group full">
+            <label>Site Access Details <span style="font-weight:400;color:#9ca3af;">(saved with this Site)</span></label>
+            <textarea id="f_siteAccess" rows="3" placeholder="Keys or codes, parking, access hours, induction, known hazards, who to report to on arrival"></textarea>
+          </div>
+          <div class="form-group full">
+            <label>Extra access notes <span style="font-weight:400;color:#9ca3af;">(this Work Order only)</span></label>
+            <textarea id="f_accessNotes" rows="2" placeholder="e.g. Lift out of service this week, use the stairs"></textarea>
+          </div>
         </div>
       </div>
 
@@ -837,6 +847,7 @@ function onSiteInput(val) {
     if (m.address) document.getElementById('f_siteAddr').value    = m.address;
     if (m.contact) document.getElementById('f_siteContact').value = m.contact;
     if (m.phone)   document.getElementById('f_sitePhone').value   = m.phone;
+    if (m.access)  document.getElementById('f_siteAccess').value  = m.access;
   }
 }
 function saveAutoEntry() {
@@ -857,7 +868,8 @@ function saveAutoEntry() {
   }
   if (siteName) {
     const idx = A.sites.findIndex(s => s.name.toLowerCase() === siteName.toLowerCase());
-    const entry = { name: siteName, address: siteAddr, contact: siteContact, phone: sitePhone };
+    const access = document.getElementById('f_siteAccess').value.trim();
+    const entry = { name: siteName, address: siteAddr, contact: siteContact, phone: sitePhone, access };
     if (idx >= 0) A.sites[idx] = entry; else A.sites.unshift(entry);
     A.sites = A.sites.slice(0, 30);
   }
@@ -983,6 +995,8 @@ function reloadFromHistory(i) {
   set('f_siteAddr', r.siteAddr || '');
   set('f_siteContact', r.siteContact || '');
   set('f_sitePhone', r.sitePhone || '');
+  set('f_siteAccess', r.siteAccess || '');
+  set('f_accessNotes', r.accessNotes || '');
   set('f_pm', r.pm || '');
   set('f_desc', r.desc || '');
   set('f_labour', r.labour || 0);
@@ -1152,7 +1166,7 @@ function clearForm() {
 }
 function resetFields() {
   ['f_pm','f_subName','f_subEmail','f_siteContact','f_siteName','f_siteAddr','f_sitePhone',
-   'f_desc','f_notes','f_customCall','f_attendBy'].forEach(id => {
+   'f_desc','f_notes','f_customCall','f_attendBy','f_siteAccess','f_accessNotes'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -1263,6 +1277,7 @@ function collectWorkOrder() {
     subName: v('f_subName'), subEmail: v('f_subEmail').trim(), subState: v('f_subState'),
     siteName: v('f_siteName'), siteAddr: v('f_siteAddr'),
     siteContact: v('f_siteContact'), sitePhone: v('f_sitePhone'),
+    siteAccess: v('f_siteAccess').trim(), accessNotes: v('f_accessNotes').trim(),
     callTypeSel, customCall: v('f_customCall'),
     callType: callTypeSel === 'Custom' ? v('f_customCall') : callTypeSel,
     priority: v('f_priority'),
@@ -1358,6 +1373,12 @@ function renderWorkOrder(r) {
       </tr>
     </table>
     <hr class="wo-rule">
+    ${(r.siteAccess || r.accessNotes) ? `
+    <div class="wo-access">
+      <div class="wo-desc-head">Site Access Details</div>
+      ${r.siteAccess ? `<div class="wo-access-text">${h(r.siteAccess)}</div>` : ''}
+      ${r.accessNotes ? `<div class="wo-access-text"><b>For this Work Order:</b> ${h(r.accessNotes)}</div>` : ''}
+    </div>` : ''}
 
     <div class="wo-desc-head">Description</div>
     <div class="wo-callout">${h(r.callType)}</div>
@@ -1449,6 +1470,7 @@ function useAsTemplate() {
   document.getElementById('f_notes').value     = '';
   document.getElementById('f_priority').value  = '';
   document.getElementById('f_attendBy').value  = '';
+  document.getElementById('f_accessNotes').value = '';
   document.getElementById('cb_recs').checked   = true;
   document.getElementById('cb_quote').checked  = false;
   initDate();
