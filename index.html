@@ -754,9 +754,16 @@ function loadHistory() {
 function persistHistory() {
   try { localStorage.setItem('hvac_wo_history', JSON.stringify(H)); } catch(e) {}
 }
+// Generating issues the Work Order and uses its number. Generating again before
+// moving to the next number corrects that same Work Order instead of adding a
+// second history entry with the same number.
 function saveHistoryEntry(data) {
-  H.unshift(data);
+  const correcting = S.lastIssuedWO === data.woNum && H.length && H[0].woNum === data.woNum;
+  if (correcting) H[0] = data;
+  else H.unshift(data);
   H = H.slice(0, 50);
+  S.lastIssuedWO = data.woNum;
+  persist();
   persistHistory();
 }
 function openHistory() {
