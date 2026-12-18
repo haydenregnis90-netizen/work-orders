@@ -54,6 +54,14 @@ _Avoid_: Job type, category
 How quickly the Subcontractor must respond to a Work Order: Normal, Urgent or Emergency.
 _Avoid_: Urgency, severity
 
+**Deliverable**:
+Something a Subcontractor must hand over for a Work Order, such as before-and-after photos, a job report, recommendations or a Subcontractor Quote for additional work.
+_Avoid_: Requirement, standard requirement
+
+**Terms and Conditions**:
+The company's rules a Subcontractor accepts by attending a Site, fixed onto each Work Order as they stood on the day it was Issued.
+_Avoid_: T&Cs (in prose), payment terms
+
 ## Quotes and invoices
 
 **Subcontractor Quote**:
