@@ -348,6 +348,16 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
       </div>
 
       <div class="settings-section">
+        <h3>Deliverables</h3>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Due within (hours of attending site)</label>
+            <input type="number" id="s_delivHours" min="1" step="1">
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <h3>Work Order Numbering</h3>
         <div class="form-grid">
           <div class="form-group">
@@ -518,12 +528,11 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
         </div>
 
         <div style="margin-top:12px;">
-          <label style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Standard Requirements</label>
+          <label style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Deliverables</label>
+          <div style="font-size:13px; color:#374151;">Always required: before-and-after photos and a job report.</div>
           <div class="checkbox-group">
-            <label class="checkbox-label"><input type="checkbox" id="cb_report" checked> Detailed report of findings</label>
-            <label class="checkbox-label"><input type="checkbox" id="cb_recs" checked> Additional recommendations</label>
-            <label class="checkbox-label"><input type="checkbox" id="cb_photos" checked> Before/after photos</label>
-            <label class="checkbox-label"><input type="checkbox" id="cb_quote"> Quote for additional works</label>
+            <label class="checkbox-label"><input type="checkbox" id="cb_recs" checked> Recommendations</label>
+            <label class="checkbox-label"><input type="checkbox" id="cb_quote"> Subcontractor Quote for additional work</label>
           </div>
         </div>
       </div>
@@ -654,8 +663,14 @@ let S = {
   email1: '', email2: '', offices: '',
   logo: '', startWO: 1001, currentWO: 1001,
   terms: '',
-  sigName: '', sigPhone: '', sigEmail: ''
+  sigName: '', sigPhone: '', sigEmail: '',
+  delivHours: 24
 };
+
+function deliverablesDueHours() {
+  const n = Number(S.delivHours);
+  return n > 0 ? n : 24;
+}
 
 // Auto-complete data
 let A = { subs: [], sites: [], pms: [], contacts: [] };
@@ -878,6 +893,7 @@ function openSettings() {
   document.getElementById('s_sigName').value  = S.sigName;
   document.getElementById('s_sigPhone').value = S.sigPhone;
   document.getElementById('s_sigEmail').value = S.sigEmail;
+  document.getElementById('s_delivHours').value = deliverablesDueHours();
   if (S.logo) {
     document.getElementById('logoPreview').innerHTML =
       `<img src="${S.logo}" style="max-height:55px;border:1px solid #e5e7eb;border-radius:4px;padding:4px;">
@@ -925,6 +941,8 @@ function saveSettings() {
   S.sigName  = document.getElementById('s_sigName').value.trim();
   S.sigPhone = document.getElementById('s_sigPhone').value.trim();
   S.sigEmail = document.getElementById('s_sigEmail').value.trim();
+  const dh = parseInt(document.getElementById('s_delivHours').value);
+  if (dh > 0) S.delivHours = dh;
   if (changingStart) {
     S.startWO = ns;
     S.currentWO = ns;
@@ -998,9 +1016,7 @@ function resetFields() {
   document.getElementById('f_callType').value  = 'Callout to site for after hours attendance';
   document.getElementById('f_labour').value    = '0';
   document.getElementById('f_materials').value = '0';
-  document.getElementById('cb_report').checked = true;
   document.getElementById('cb_recs').checked   = true;
-  document.getElementById('cb_photos').checked = true;
   document.getElementById('cb_quote').checked  = false;
   document.getElementById('customCallGroup').style.display = 'none';
   initDate();
@@ -1121,10 +1137,13 @@ function generateWO() {
     <li><b>Description:</b> ${h(desc)}</li>
     <li><b>Priority:</b> ${h(priority)}</li>
   `;
-  if (document.getElementById('cb_report').checked) bullets += `<li>Provide detailed report of findings</li>`;
-  if (document.getElementById('cb_recs').checked)   bullets += `<li>Provide additional recommendations as required</li>`;
-  if (document.getElementById('cb_photos').checked) bullets += `<li>Provide before/after photos</li>`;
-  if (document.getElementById('cb_quote').checked)  bullets += `<li>Provide quote for any additional works required</li>`;
+  // Deliverables: photos and a job report are always required for the Work
+  // Order to be Completed (see the Terms and Conditions); the rest are optional.
+  bullets += `<li>Provide before-and-after photos</li>`;
+  bullets += `<li>Provide a job report of findings</li>`;
+  if (document.getElementById('cb_recs').checked)  bullets += `<li>Provide recommendations as required</li>`;
+  if (document.getElementById('cb_quote').checked) bullets += `<li>Provide a Subcontractor Quote for any additional work required</li>`;
+  bullets += `<li><b>Deliverables are due within ${deliverablesDueHours()} hours of attending site.</b></li>`;
   if (notes) bullets += `<li>${h(notes)}</li>`;
 
   // Terms
@@ -1248,9 +1267,7 @@ function useAsTemplate() {
   document.getElementById('f_desc').value      = '';
   document.getElementById('f_notes').value     = '';
   document.getElementById('f_priority').value  = '';
-  document.getElementById('cb_report').checked = true;
   document.getElementById('cb_recs').checked   = true;
-  document.getElementById('cb_photos').checked = true;
   document.getElementById('cb_quote').checked  = false;
   initDate();
   calcPricing();
