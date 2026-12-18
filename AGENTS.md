@@ -1,3 +1,11 @@
+## Testing
+
+Tests drive `index.html` in a real browser with Playwright and check only what a Project Manager can see: the Work Order document, history, Settings and error messages. They never call the page's functions or read its storage directly, so they keep passing when storage moves to the hosted database.
+
+- Install once: `npm install`
+- Run: `npm test`
+- Shared helpers for opening the app and filling in a Work Order live in `tests/app.js`. Each test starts with empty browser storage, and requests to other hosts are blocked.
+
 ## Agent skills
 
 ### Issue tracker
