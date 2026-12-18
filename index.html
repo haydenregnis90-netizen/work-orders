@@ -120,6 +120,7 @@ body { font-family: 'Segoe UI', Arial, sans-serif; background: #eef1f6; color: #
 input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
 /* ── CHECKBOXES ── */
+.preview-overlay.reprint .issue-only { display: none; }
 .checkbox-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .checkbox-label {
   display: flex; align-items: center; gap: 7px;
@@ -572,9 +573,9 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
     <button class="btn btn-secondary" onclick="closePreview()">← Back to Edit</button>
     <button class="btn btn-primary" onclick="downloadPDF()">⬇ Download PDF</button>
     <button class="btn" style="background:#555;color:white;" onclick="window.print()">🖨 Print</button>
-    <button class="btn" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
-    <button class="btn" style="background:#7c3aed;color:white;" onclick="useAsTemplate()">📋 Use as Template</button>
-    <button class="btn btn-success" onclick="newWO()">+ New Work Order</button>
+    <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
+    <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="useAsTemplate()">📋 Use as Template</button>
+    <button class="btn btn-success issue-only" onclick="newWO()">+ New Work Order</button>
   </div>
   <div class="wo-doc-wrap">
     <div id="wo-document"><!-- generated --></div>
@@ -809,7 +810,10 @@ function renderHistory() {
       <td style="padding:8px 10px;">${h(r.siteName)}</td>
       <td style="padding:8px 10px;">${h(r.pm)}</td>
       <td style="padding:8px 10px;text-align:right;font-weight:600;">${r.total}</td>
-      <td style="padding:8px 10px;text-align:center;">
+      <td style="padding:8px 10px;text-align:center;white-space:nowrap;">
+        ${isCompleteRecord(r)
+          ? `<button onclick="viewFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#1a3a5c;border:none;border-radius:4px;cursor:pointer;color:white;font-weight:600;">View</button>`
+          : `<span style="font-size:11px;color:#9ca3af;">Incomplete record</span>`}
         <button onclick="reloadFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Load</button>
       </td>
     </tr>`).join('');
@@ -853,20 +857,37 @@ function clearHistory() {
 function reloadFromHistory(i) {
   const r = H[i];
   closeHistory();
-  document.getElementById('f_subName').value    = r.subName   || '';
-  document.getElementById('f_subEmail').value   = r.subEmail  || '';
-  document.getElementById('f_subState').value   = r.subState  || '';
-  document.getElementById('f_siteName').value   = r.siteName  || '';
-  document.getElementById('f_siteAddr').value   = r.siteAddr  || '';
-  document.getElementById('f_siteContact').value= r.siteContact||'';
-  document.getElementById('f_sitePhone').value  = r.sitePhone || '';
-  document.getElementById('f_pm').value         = r.pm        || '';
-  document.getElementById('f_desc').value       = r.desc      || '';
-  document.getElementById('f_labour').value     = r.labour    || 0;
-  document.getElementById('f_materials').value  = r.materials || 0;
+  // Loading starts a new Work Order: if the current number has already been
+  // issued, move to the next one so the past Work Order isn't overwritten.
+  if (S.lastIssuedWO === S.currentWO) {
+    S.currentWO++;
+    persist();
+    updateBadge();
+  }
+  const set = (id, val) => { document.getElementById(id).value = val; };
+  set('f_subName', r.subName || '');
+  set('f_subEmail', r.subEmail || '');
+  set('f_subState', r.subState || '');
+  set('f_siteName', r.siteName || '');
+  set('f_siteAddr', r.siteAddr || '');
+  set('f_siteContact', r.siteContact || '');
+  set('f_sitePhone', r.sitePhone || '');
+  set('f_pm', r.pm || '');
+  set('f_desc', r.desc || '');
+  set('f_labour', r.labour || 0);
+  set('f_materials', r.materials || 0);
+  if (isCompleteRecord(r)) {
+    set('f_callType', r.callTypeSel);
+    set('f_customCall', r.customCall || '');
+    set('f_priority', r.priority || '');
+    set('f_notes', r.notes || '');
+    document.getElementById('cb_recs').checked = !!r.recs;
+    document.getElementById('cb_quote').checked = !!r.quote;
+    toggleCustom();
+  }
   initDate();
   calcPricing();
-  toast('Form loaded from history — update details and generate a new WO');
+  toast(`Loaded from history — this will be Work Order #${S.currentWO}`);
 }
 
 function initDate() {
@@ -1095,138 +1116,166 @@ function onCallTypeChange() {
   hidePriorityErr();
 }
 
-function generateWO() {
-  if (!validateForm()) return;
-  const date    = document.getElementById('f_date').value;
-  const pm      = document.getElementById('f_pm').value;
-  const subName = document.getElementById('f_subName').value;
-  const subState= document.getElementById('f_subState').value;
-  const siteName= document.getElementById('f_siteName').value;
-  const siteContact = document.getElementById('f_siteContact').value;
-  const siteAddr    = document.getElementById('f_siteAddr').value;
-  const sitePhone   = document.getElementById('f_sitePhone').value;
-  const callTypeSel = document.getElementById('f_callType').value;
-  const callType    = callTypeSel === 'Custom'
-    ? document.getElementById('f_customCall').value : callTypeSel;
-  const priority = document.getElementById('f_priority').value;
-  const desc     = document.getElementById('f_desc').value;
-  const notes    = document.getElementById('f_notes').value;
-  const labour   = parseFloat(document.getElementById('f_labour').value) || 0;
-  const mats     = parseFloat(document.getElementById('f_materials').value) || 0;
-  const sub      = labour + mats;
-  const gst      = sub * 0.1;
-  const total    = sub + gst;
+// A Work Order record holds everything printed on the Work Order, including
+// the company details and Terms and Conditions as they stood when it was
+// Issued, so history can reprint it exactly. Records saved before this
+// existed have no `record` version and are shown as incomplete.
+const RECORD_VERSION = 2;
 
-  // Logo
+function collectWorkOrder() {
+  const v = id => document.getElementById(id).value;
+  const callTypeSel = v('f_callType');
+  const labour = parseFloat(v('f_labour')) || 0;
+  const materials = parseFloat(v('f_materials')) || 0;
+  const total = (labour + materials) * 1.1;
+  return {
+    record: RECORD_VERSION,
+    woNum: S.currentWO,
+    dateRaw: v('f_date'), date: fmtDate(v('f_date')),
+    pm: v('f_pm'),
+    subName: v('f_subName'), subEmail: v('f_subEmail').trim(), subState: v('f_subState'),
+    siteName: v('f_siteName'), siteAddr: v('f_siteAddr'),
+    siteContact: v('f_siteContact'), sitePhone: v('f_sitePhone'),
+    callTypeSel, customCall: v('f_customCall'),
+    callType: callTypeSel === 'Custom' ? v('f_customCall') : callTypeSel,
+    priority: v('f_priority'),
+    desc: v('f_desc'), notes: v('f_notes'),
+    recs: document.getElementById('cb_recs').checked,
+    quote: document.getElementById('cb_quote').checked,
+    delivHours: deliverablesDueHours(),
+    labour, materials, total: fmt(total),
+    company: { name: S.name, abn: S.abn, phone: S.phone, website: S.website, offices: S.offices },
+    terms: S.terms || defaultTerms(S.name || 'Your Company'),
+  };
+}
+
+// Draws a Work Order record as the printed document. The logo is the only
+// part taken from current Settings: storing an image in every history entry
+// would quickly fill the browser's storage.
+function renderWorkOrder(r) {
+  const co = r.company;
+  const sub = r.labour + r.materials, gst = sub * 0.1, total = sub + gst;
+
   const logoHTML = S.logo
     ? `<div class="wo-logo"><img src="${S.logo}" alt="logo"></div>`
     : `<div class="wo-logo"><div class="wo-logo-placeholder">Your<br>Logo</div></div>`;
 
-  // Company info lines
-  const coLines = [S.phone ? `Tel. ${h(S.phone)}` : '', S.website ? h(S.website) : '', S.abn ? `ABN ${h(S.abn)}` : ''].filter(Boolean).join('<br>');
+  const coLines = [co.phone ? `Tel. ${h(co.phone)}` : '', co.website ? h(co.website) : '', co.abn ? `ABN ${h(co.abn)}` : ''].filter(Boolean).join('<br>');
 
-  // Offices
-  const officeLines = S.offices
-    ? S.offices.split('\n').filter(l=>l.trim()).map(l=>`<div>${h(l.trim())}</div>`).join('')
+  const officeLines = co.offices
+    ? co.offices.split('\n').filter(l=>l.trim()).map(l=>`<div>${h(l.trim())}</div>`).join('')
     : '<div style="color:#bbb;font-style:italic;">[Add office addresses in Settings]</div>';
 
-  // Bullet items
   let bullets = `
-    <li>Date: ${fmtDate(date)}</li>
-    <li>Site Contact: ${h(siteContact)}</li>
-    <li><b>Description:</b> ${h(desc)}</li>
-    <li><b>Priority:</b> ${h(priority)}</li>
+    <li>Date: ${h(r.date)}</li>
+    <li>Site Contact: ${h(r.siteContact)}</li>
+    <li><b>Description:</b> ${h(r.desc)}</li>
+    <li><b>Priority:</b> ${h(r.priority)}</li>
   `;
   // Deliverables: photos and a job report are always required for the Work
   // Order to be Completed (see the Terms and Conditions); the rest are optional.
   bullets += `<li>Provide before-and-after photos</li>`;
   bullets += `<li>Provide a job report of findings</li>`;
-  if (document.getElementById('cb_recs').checked)  bullets += `<li>Provide recommendations as required</li>`;
-  if (document.getElementById('cb_quote').checked) bullets += `<li>Provide a Subcontractor Quote for any additional work required</li>`;
-  bullets += `<li><b>Deliverables are due within ${deliverablesDueHours()} hours of attending site.</b></li>`;
-  if (notes) bullets += `<li>${h(notes)}</li>`;
+  if (r.recs)  bullets += `<li>Provide recommendations as required</li>`;
+  if (r.quote) bullets += `<li>Provide a Subcontractor Quote for any additional work required</li>`;
+  bullets += `<li><b>Deliverables are due within ${h(r.delivHours)} hours of attending site.</b></li>`;
+  if (r.notes) bullets += `<li>${h(r.notes)}</li>`;
 
-  // Terms
-  const termsText = S.terms || defaultTerms(S.name || 'Your Company');
-  const termsHTML = termsText.split('\n').filter(l=>l.trim())
+  const termsHTML = r.terms.split('\n').filter(l=>l.trim())
     .map(l=>`<div class="wo-terms-item">${h(l)}</div>`).join('');
 
-  // Render
-  document.getElementById('wo-document').innerHTML = `
+  return `
     <div class="wo-top">
       <div class="wo-logo-block">
         ${logoHTML}
         <div>
-          <div class="wo-co-name">${h(S.name) || '<em style="color:#c00;">Company Name</em>'}</div>
+          <div class="wo-co-name">${h(co.name) || '<em style="color:#c00;">Company Name</em>'}</div>
           <div class="wo-co-detail">${coLines || '<em style="color:#c00;">Set details in Settings</em>'}</div>
         </div>
       </div>
       <div class="wo-offices">${officeLines}</div>
     </div>
 
-    <div class="wo-title">WORK ORDER NO. ${S.currentWO}</div>
+    <div class="wo-title">WORK ORDER NO. ${h(r.woNum)}</div>
 
     <div class="wo-sub">
-      ${h(subName) || '<em style="color:#bbb;">Subcontractor Name</em>'}<br>
-      ${h(subState)}
+      ${h(r.subName) || '<em style="color:#bbb;">Subcontractor Name</em>'}<br>
+      ${h(r.subState)}
     </div>
 
     <hr class="wo-rule">
     <table class="wo-info">
       <tr>
         <td class="lbl">Site Name</td>
-        <td>${h(siteName)}</td>
+        <td>${h(r.siteName)}</td>
         <td class="lbl" style="padding-left:28px;">Site Contact</td>
-        <td>${h(siteContact)}</td>
+        <td>${h(r.siteContact)}</td>
       </tr>
       <tr>
         <td class="lbl">Site Address</td>
-        <td>${h(siteAddr)}</td>
+        <td>${h(r.siteAddr)}</td>
         <td class="lbl" style="padding-left:28px;">Site Phone</td>
-        <td>${h(sitePhone)}</td>
+        <td>${h(r.sitePhone)}</td>
       </tr>
       <tr>
-        <td class="lbl">Date</td><td>${fmtDate(date)}</td>
+        <td class="lbl">Date</td><td>${h(r.date)}</td>
         <td></td><td></td>
       </tr>
       <tr>
-        <td class="lbl">P.M.</td><td>${h(pm)}</td>
+        <td class="lbl">P.M.</td><td>${h(r.pm)}</td>
         <td></td><td></td>
       </tr>
     </table>
     <hr class="wo-rule">
 
     <div class="wo-desc-head">Description</div>
-    <div class="wo-callout">${h(callType)}</div>
+    <div class="wo-callout">${h(r.callType)}</div>
     <ul class="wo-bullets">${bullets}</ul>
 
     <div class="wo-terms-wrap">
-      <div class="wo-terms-title">${h(S.name || 'Company')} Payment Terms &amp; Conditions</div>
+      <div class="wo-terms-title">${h(co.name || 'Company')} Payment Terms &amp; Conditions</div>
       ${termsHTML}
     </div>
 
     <div class="wo-pricing-wrap">
       <hr class="wo-rule">
-      <div class="wo-pr-row"><span>Labour</span><span>${fmt(labour)}</span></div>
-      <div class="wo-pr-row"><span>Materials</span><span>${fmt(mats)}</span></div>
+      <div class="wo-pr-row"><span>Labour</span><span>${fmt(r.labour)}</span></div>
+      <div class="wo-pr-row"><span>Materials</span><span>${fmt(r.materials)}</span></div>
       <div class="wo-pr-row"><span>Sub-Total ex GST</span><span>${fmt(sub)}</span></div>
       <div class="wo-pr-row"><span>GST</span><span>${fmt(gst)}</span></div>
       <div class="wo-pr-total"><span>Total</span><span>${fmt(total)}</span></div>
       <hr class="wo-thin-rule">
     </div>
   `;
+}
 
-  // Save autocomplete + history
-  saveAutoEntry();
-  saveHistoryEntry({
-    woNum: S.currentWO, date: fmtDate(date),
-    subName, subEmail: document.getElementById('f_subEmail').value.trim(),
-    subState, siteName, siteAddr, siteContact, sitePhone, pm, desc,
-    labour, materials: mats, total: fmt(total)
-  });
+// The Work Order shown in the preview: the one just issued, or a past one
+// being reprinted from history.
+let previewRecord = null;
 
+function showPreview(record, reprint) {
+  previewRecord = record;
+  document.getElementById('wo-document').innerHTML = renderWorkOrder(record);
+  document.getElementById('previewOverlay').classList.toggle('reprint', !!reprint);
   document.getElementById('previewOverlay').classList.add('active');
   window.scrollTo(0, 0);
+}
+
+function generateWO() {
+  if (!validateForm()) return;
+  const record = collectWorkOrder();
+  saveAutoEntry();
+  saveHistoryEntry(record);
+  showPreview(record, false);
+}
+
+function isCompleteRecord(r) {
+  return (r.record || 0) >= RECORD_VERSION;
+}
+
+function viewFromHistory(i) {
+  closeHistory();
+  showPreview(H[i], true);
 }
 
 // ═══════════════════════════════════════
@@ -1234,8 +1283,8 @@ function generateWO() {
 // ═══════════════════════════════════════
 function downloadPDF() {
   const el = document.getElementById('wo-document');
-  const dateStr = fmtDate(document.getElementById('f_date').value).replace(/\//g,'-');
-  const filename = `WorkOrder_${S.currentWO}_${dateStr}.pdf`;
+  const dateStr = (previewRecord ? previewRecord.date : fmtDate(document.getElementById('f_date').value)).replace(/\//g,'-');
+  const filename = `WorkOrder_${previewRecord ? previewRecord.woNum : S.currentWO}_${dateStr}.pdf`;
   html2pdf().set({
     margin: 0,
     filename: filename,

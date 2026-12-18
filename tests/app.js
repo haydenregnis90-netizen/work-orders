@@ -36,8 +36,11 @@ async function generate(page) {
 }
 
 async function openHistory(page) {
-  await page.getByRole('button', { name: 'History' }).click();
-  return page.locator('#historyOverlay');
+  const history = page.locator('#historyOverlay');
+  if (!(await history.getByRole('heading', { name: /Work Order History/ }).isVisible())) {
+    await page.getByRole('button', { name: 'History' }).first().click();
+  }
+  return history;
 }
 
 module.exports = { openApp, fillWorkOrder, generate, openHistory };
