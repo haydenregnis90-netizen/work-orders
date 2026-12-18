@@ -121,6 +121,9 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
 /* ── CHECKBOXES ── */
 .preview-overlay.reprint .issue-only { display: none; }
+.staff-row input { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; }
+.staff-row input:focus { outline: none; border-color: #1a3a5c; }
+.wo-invoicing { margin: 10px 0 14px; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px; }
 .checkbox-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .checkbox-label {
   display: flex; align-items: center; gap: 7px;
@@ -327,6 +330,11 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
             <label>Service CC Email</label>
             <input type="email" id="s_email2" placeholder="service@yourcompany.com.au">
           </div>
+          <div class="form-group full">
+            <label>Invoicing Instruction</label>
+            <textarea id="s_invoiceText" rows="2"></textarea>
+            <small style="color:#9ca3af; font-size:11px;">Printed on every Work Order. {invoice email}, {number} and {site} are filled in automatically.</small>
+          </div>
         </div>
       </div>
 
@@ -374,8 +382,15 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
       </div>
 
       <div class="settings-section">
+        <h3>Staff</h3>
+        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">Project Managers. Their phone and email print on the Work Order and sign the generated email.</small>
+        <div id="staffList"></div>
+        <button type="button" class="btn btn-outline" onclick="addStaffRow()" style="font-size:12px; padding:6px 14px; margin-top:6px; color:#1a3a5c; border-color:#c7d2e3;">+ Add staff member</button>
+      </div>
+
+      <div class="settings-section">
         <h3>Email Signature</h3>
-        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">Appears after "Regards," in the generated subcontractor email</small>
+        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">Appears after "Regards," in the generated subcontractor email, when the Project Manager isn't in the staff list</small>
         <div class="form-grid">
           <div class="form-group full">
             <label>Signature Name / Title</label>
@@ -665,8 +680,45 @@ let S = {
   logo: '', startWO: 1001, currentWO: 1001,
   terms: '',
   sigName: '', sigPhone: '', sigEmail: '',
-  delivHours: 24
+  delivHours: 24,
+  staff: [],
+  invoiceText: ''
 };
+
+const DEFAULT_INVOICE_TEXT = 'Send Subcontractor Invoices to {invoice email}, quoting Work Order Number {number} and Site {site}.';
+
+function staffByName(name) {
+  const n = (name || '').trim().toLowerCase();
+  return (S.staff || []).find(m => m.name.trim().toLowerCase() === n) || null;
+}
+
+function invoiceInstruction(woNum, siteName) {
+  return (S.invoiceText || DEFAULT_INVOICE_TEXT)
+    .split('{invoice email}').join(S.email1 || '[Invoice Email not set in Settings]')
+    .split('{number}').join(String(woNum))
+    .split('{site}').join(siteName || '');
+}
+
+function staffRowHTML(m) {
+  return `<div class="staff-row" style="display:grid; grid-template-columns:1.2fr 1fr 1.4fr auto; gap:8px; margin-bottom:6px;">
+    <input type="text" placeholder="Name" value="${h(m.name)}">
+    <input type="text" placeholder="Phone" value="${h(m.phone)}">
+    <input type="email" placeholder="Email" value="${h(m.email)}">
+    <button type="button" onclick="this.parentElement.remove()" style="font-size:11px;padding:3px 8px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Remove</button>
+  </div>`;
+}
+
+function addStaffRow() {
+  document.getElementById('staffList').insertAdjacentHTML('beforeend', staffRowHTML({ name: '', phone: '', email: '' }));
+  document.querySelector('#staffList .staff-row:last-child input').focus();
+}
+
+function readStaffRows() {
+  return [...document.querySelectorAll('#staffList .staff-row')].map(row => {
+    const [name, phone, email] = [...row.querySelectorAll('input')].map(i => i.value.trim());
+    return { name, phone, email };
+  }).filter(m => m.name);
+}
 
 function deliverablesDueHours() {
   const n = Number(S.delivHours);
@@ -708,7 +760,8 @@ function persistAutoData() {
   try { localStorage.setItem('hvac_wo_auto', JSON.stringify(A)); } catch(e) {}
 }
 function updateDatalists() {
-  document.getElementById('dl_pms').innerHTML      = A.pms.map(v=>`<option value="${h(v)}">`).join('');
+  const pmNames = [...new Set([...(S.staff || []).map(m => m.name), ...A.pms])];
+  document.getElementById('dl_pms').innerHTML      = pmNames.map(v=>`<option value="${h(v)}">`).join('');
   document.getElementById('dl_subs').innerHTML     = A.subs.map(s=>`<option value="${h(s.name)}">`).join('');
   document.getElementById('dl_sites').innerHTML    = A.sites.map(s=>`<option value="${h(s.name)}">`).join('');
   document.getElementById('dl_contacts').innerHTML = A.contacts.map(v=>`<option value="${h(v)}">`).join('');
@@ -915,6 +968,8 @@ function openSettings() {
   document.getElementById('s_sigPhone').value = S.sigPhone;
   document.getElementById('s_sigEmail').value = S.sigEmail;
   document.getElementById('s_delivHours').value = deliverablesDueHours();
+  document.getElementById('s_invoiceText').value = S.invoiceText || DEFAULT_INVOICE_TEXT;
+  document.getElementById('staffList').innerHTML = (S.staff || []).map(staffRowHTML).join('');
   if (S.logo) {
     document.getElementById('logoPreview').innerHTML =
       `<img src="${S.logo}" style="max-height:55px;border:1px solid #e5e7eb;border-radius:4px;padding:4px;">
@@ -962,6 +1017,9 @@ function saveSettings() {
   S.sigName  = document.getElementById('s_sigName').value.trim();
   S.sigPhone = document.getElementById('s_sigPhone').value.trim();
   S.sigEmail = document.getElementById('s_sigEmail').value.trim();
+  S.staff = readStaffRows();
+  const it = document.getElementById('s_invoiceText').value.trim();
+  S.invoiceText = it === DEFAULT_INVOICE_TEXT ? '' : it;
   const dh = parseInt(document.getElementById('s_delivHours').value);
   if (dh > 0) S.delivHours = dh;
   if (changingStart) {
@@ -970,6 +1028,7 @@ function saveSettings() {
   }
   persist();
   updateBadge();
+  updateDatalists();
   closeSettings();
   const b = document.getElementById('setupBanner');
   if (b && S.name) b.remove();
@@ -1133,6 +1192,9 @@ function collectWorkOrder() {
     woNum: S.currentWO,
     dateRaw: v('f_date'), date: fmtDate(v('f_date')),
     pm: v('f_pm'),
+    pmPhone: (staffByName(v('f_pm')) || {}).phone || '',
+    pmEmail: (staffByName(v('f_pm')) || {}).email || '',
+    invoiceLine: invoiceInstruction(S.currentWO, v('f_siteName')),
     subName: v('f_subName'), subEmail: v('f_subEmail').trim(), subState: v('f_subState'),
     siteName: v('f_siteName'), siteAddr: v('f_siteAddr'),
     siteContact: v('f_siteContact'), sitePhone: v('f_sitePhone'),
@@ -1223,7 +1285,8 @@ function renderWorkOrder(r) {
       </tr>
       <tr>
         <td class="lbl">P.M.</td><td>${h(r.pm)}</td>
-        <td></td><td></td>
+        <td class="lbl" style="padding-left:28px;">P.M. Contact</td>
+        <td>${[r.pmPhone, r.pmEmail].filter(Boolean).map(h).join('<br>')}</td>
       </tr>
     </table>
     <hr class="wo-rule">
@@ -1231,6 +1294,7 @@ function renderWorkOrder(r) {
     <div class="wo-desc-head">Description</div>
     <div class="wo-callout">${h(r.callType)}</div>
     <ul class="wo-bullets">${bullets}</ul>
+    ${r.invoiceLine ? `<div class="wo-invoicing"><b>Invoicing:</b> ${h(r.invoiceLine)}</div>` : ''}
 
     <div class="wo-terms-wrap">
       <div class="wo-terms-title">${h(co.name || 'Company')} Payment Terms &amp; Conditions</div>
@@ -1363,12 +1427,11 @@ function openEmailModal() {
   const coName   = S.name || 'Our Company';
 
   // Build signature block
-  const sigLines = [
-    S.sigName  || pm || '',
-    coName,
-    S.sigPhone || S.phone || '',
-    S.sigEmail || ''
-  ].filter(Boolean).join('\n');
+  const member = staffByName(pm);
+  const sigLines = (member
+    ? [member.name, coName, member.phone, member.email]
+    : [S.sigName || pm || '', coName, S.sigPhone || S.phone || '', S.sigEmail || '']
+  ).filter(Boolean).join('\n');
 
   const body =
 `Hi ${subName},
