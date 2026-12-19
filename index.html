@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Work Order Generator</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: 'Segoe UI', Arial, sans-serif; background: #eef1f6; color: #333; }
@@ -120,6 +122,37 @@ body { font-family: 'Segoe UI', Arial, sans-serif; background: #eef1f6; color: #
 input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
 /* ── CHECKBOXES ── */
+.preview-overlay.reprint .issue-only { display: none; }
+body:not(.signed-in) .header-btns, body:not(.signed-in) .main-content { display: none; }
+.signin-overlay { display: none; padding: 60px 16px; }
+body.signed-out .signin-overlay { display: block; }
+body.link-view .signin-overlay, body.link-view .header-btns, body.link-view .main-content { display: none !important; }
+body.link-view .preview-toolbar .link-hide { display: none; }
+.link-message { max-width: 520px; width: calc(100% - 32px); box-sizing: border-box; margin: 80px auto; background: white; border-radius: 10px; padding: 28px 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; }
+.attach-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.attach-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid #e5e7eb; border-radius: 6px; margin-bottom: 6px; font-size: 13px; }
+.attach-list .attach-name { flex: 1; overflow-wrap: anywhere; }
+.attach-list .attach-size { color: #9ca3af; font-size: 12px; white-space: nowrap; }
+.wo-attach-open { background: none; border: none; padding: 0; font: inherit; color: #1a4fa0; text-decoration: underline; cursor: pointer; text-align: left; }
+.link-message h2 { color: #1a3a5c; font-size: 20px; margin-bottom: 10px; }
+.link-message p { color: #4b5563; font-size: 14px; }
+.signin-panel { max-width: 380px; margin: 0 auto; background: white; border-radius: 10px; padding: 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+.signin-panel h2 { font-size: 18px; color: #1a3a5c; margin-bottom: 18px; }
+.signin-panel label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 12px; }
+.signin-panel input { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 14px; font-family: inherit; }
+.signin-panel button { width: 100%; margin-top: 6px; }
+.form-error { display: none; margin: 8px 0; font-size: 13px; color: #dc2626; }
+.signed-in-as { font-size: 12px; opacity: 0.85; margin-right: 6px; }
+.staff-row input { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; }
+.staff-row input:focus { outline: none; border-color: #1a3a5c; }
+#historySearch { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; margin-bottom: 12px; }
+#historySearch:focus { outline: none; border-color: #1a3a5c; }
+.wo-section { margin: 8px 0 10px; }
+.wo-section-head { font-size: 12px; font-weight: 700; }
+.wo-section-body { white-space: pre-wrap; font-size: 12.5px; margin-top: 2px; }
+.wo-access { margin: 0 0 14px; }
+.wo-access-text { white-space: pre-wrap; font-size: 12.5px; margin-top: 4px; }
+.wo-invoicing { margin: 10px 0 14px; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px; }
 .checkbox-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .checkbox-label {
   display: flex; align-items: center; gap: 7px;
@@ -276,6 +309,10 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
   .form-grid, .pricing-grid { grid-template-columns: 1fr; }
   .form-group.full { grid-column: 1; }
   #wo-document { width: 100%; padding: 16px; font-size: 8pt; }
+  .wo-doc-wrap { padding: 12px 8px 32px; }
+  .wo-info td { font-size: 8pt; padding: 3px 4px; }
+  .wo-info td:not(.lbl) { overflow-wrap: anywhere; }
+  .wo-info .lbl { white-space: normal; width: auto; }
 }
 </style>
 </head>
@@ -285,10 +322,27 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 <header class="app-header">
   <h1>⚡ Work Order Generator</h1>
   <div class="header-btns">
+    <span class="signed-in-as" id="signedInAs"></span>
     <button class="btn btn-outline" onclick="openHistory()">📋 History</button>
     <button class="btn btn-outline" onclick="openSettings()">⚙ Settings</button>
+    <button class="btn btn-outline" onclick="signOut()">Sign out</button>
   </div>
 </header>
+
+<!-- ████ SIGN IN ████ -->
+<div class="link-message" id="linkMessage" role="alert" style="display:none;">
+  <h2 id="linkMessageTitle"></h2>
+  <p id="linkMessageText"></p>
+</div>
+<div class="signin-overlay" id="signInOverlay">
+  <form class="signin-panel" onsubmit="signIn(event)">
+    <h2>Sign in to issue Work Orders</h2>
+    <label>Email<input type="email" id="si_email" autocomplete="username" required></label>
+    <label>Password<input type="password" id="si_password" autocomplete="current-password" required></label>
+    <div class="form-error" id="signInErr" role="alert"></div>
+    <button type="submit" class="btn btn-success">Sign in</button>
+  </form>
+</div>
 
 <!-- ████ SETTINGS ████ -->
 <div class="settings-overlay" id="settingsOverlay" onclick="bgClickSettings(event)">
@@ -326,6 +380,16 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
             <label>Service CC Email</label>
             <input type="email" id="s_email2" placeholder="service@yourcompany.com.au">
           </div>
+          <div class="form-group full">
+            <label for="s_publicUrl">Web Address of This App <span style="font-weight:400;color:#9ca3af;">(used for the Work Order link)</span></label>
+            <input type="url" id="s_publicUrl" placeholder="Leave blank to use the address this app is opened from">
+            <div id="s_publicUrlErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
+          </div>
+          <div class="form-group full">
+            <label>Invoicing Instruction</label>
+            <textarea id="s_invoiceText" rows="2"></textarea>
+            <small style="color:#9ca3af; font-size:11px;">Printed on every Work Order. {invoice email}, {number} and {site} are filled in automatically.</small>
+          </div>
         </div>
       </div>
 
@@ -348,6 +412,35 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
       </div>
 
       <div class="settings-section">
+        <h3>Attend By</h3>
+        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">How soon the Subcontractor must arrive, counted from when the Work Order is generated. Business days are Monday to Friday; public holidays are not skipped.</small>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Emergency (hours)</label>
+            <input type="number" id="s_attendEmergencyHours" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label>Urgent (hours)</label>
+            <input type="number" id="s_attendUrgentHours" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label>Normal (business days)</label>
+            <input type="number" id="s_attendNormalDays" min="1" step="1">
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>Deliverables</h3>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Due within (hours of attending site)</label>
+            <input type="number" id="s_delivHours" min="1" step="1">
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <h3>Work Order Numbering</h3>
         <div class="form-grid">
           <div class="form-group">
@@ -363,8 +456,15 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
       </div>
 
       <div class="settings-section">
+        <h3>Staff</h3>
+        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">Project Managers. Their phone and email print on the Work Order and sign the generated email.</small>
+        <div id="staffList"></div>
+        <button type="button" class="btn btn-outline" onclick="addStaffRow()" style="font-size:12px; padding:6px 14px; margin-top:6px; color:#1a3a5c; border-color:#c7d2e3;">+ Add staff member</button>
+      </div>
+
+      <div class="settings-section">
         <h3>Email Signature</h3>
-        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">Appears after "Regards," in the generated subcontractor email</small>
+        <small style="color:#9ca3af; font-size:11px; display:block; margin-bottom:8px;">Appears after "Regards," in the generated subcontractor email, when the Project Manager isn't in the staff list</small>
         <div class="form-grid">
           <div class="form-group full">
             <label>Signature Name / Title</label>
@@ -390,6 +490,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
       </div>
 
       <div style="display:flex; gap:10px; justify-content:flex-end; padding-top:16px; border-top:1px solid #e5e7eb; margin-top:4px;">
+        <div id="settingsErr" role="alert" style="display:none; margin-right:auto; align-self:center; font-size:13px; color:#dc2626;"></div>
         <button class="btn btn-secondary" onclick="closeSettings()">Cancel</button>
         <button class="btn btn-success" onclick="saveSettings()">✓ Save Settings</button>
       </div>
@@ -399,6 +500,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
 <!-- ████ MAIN FORM ████ -->
 <main class="main-content">
+  <div id="importNotice" role="status" style="display:none; background:#e8f4ff; border:1.5px solid #93c5fd; border-radius:8px; padding:12px 18px; margin-bottom:16px; font-size:13px; color:#1e3a5f;"></div>
   <div id="setupBanner" style="background:#fef3c7; border:1.5px solid #fbbf24; border-radius:8px; padding:12px 18px; margin-bottom:16px; font-size:13px; color:#92400e; display:flex; justify-content:space-between; align-items:center;">
     <span>👋 <strong>First time?</strong> Open <strong>⚙ Settings</strong> to enter your company name, logo, and ABN before generating work orders.</span>
     <button onclick="this.parentElement.remove()" style="background:none; border:none; cursor:pointer; font-size:16px; color:#92400e; padding:0 4px;">✕</button>
@@ -436,7 +538,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
         <div class="form-grid">
           <div class="form-group">
             <label>Company Name</label>
-            <input type="text" id="f_subName" placeholder="Subcontractor company name" list="dl_subs" oninput="onSubInput(this.value);clearErr(this)">
+            <input type="text" id="f_subName" placeholder="Subcontractor company name" list="dl_subs" onfocus="loadSharedLists()" oninput="onSubInput(this.value);clearErr(this)">
           </div>
           <div class="form-group">
             <label>State</label>
@@ -460,7 +562,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
         <div class="form-grid">
           <div class="form-group">
             <label>Site Name</label>
-            <input type="text" id="f_siteName" placeholder="Site name" list="dl_sites" oninput="onSiteInput(this.value);clearErr(this)">
+            <input type="text" id="f_siteName" placeholder="Site name" list="dl_sites" onfocus="loadSharedLists()" oninput="onSiteInput(this.value);clearErr(this)">
           </div>
           <div class="form-group">
             <label>Site Contact</label>
@@ -473,6 +575,14 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
           <div class="form-group">
             <label>Site Phone</label>
             <input type="text" id="f_sitePhone" placeholder="Site phone number">
+          </div>
+          <div class="form-group full">
+            <label>Site Access Details <span style="font-weight:400;color:#9ca3af;">(saved with this Site)</span></label>
+            <textarea id="f_siteAccess" rows="3" placeholder="Keys or codes, parking, access hours, induction, known hazards, who to report to on arrival"></textarea>
+          </div>
+          <div class="form-group full">
+            <label>Extra access notes <span style="font-weight:400;color:#9ca3af;">(this Work Order only)</span></label>
+            <textarea id="f_accessNotes" rows="2" placeholder="e.g. Lift out of service this week, use the stairs"></textarea>
           </div>
         </div>
       </div>
@@ -503,13 +613,42 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
             </select>
             <div id="priorityErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
           </div>
+          <div class="form-group">
+            <label>Attend By <span style="font-weight:400;color:#9ca3af;">(optional)</span></label>
+            <input type="datetime-local" id="f_attendBy">
+            <small style="color:#9ca3af; font-size:11px;">Leave blank to work it out from Priority when the Work Order is generated.</small>
+          </div>
           <div class="form-group full" id="customCallGroup" style="display:none;">
             <label>Custom Call Type Description</label>
             <input type="text" id="f_customCall" placeholder="Describe the type of call-out">
           </div>
+          <div class="form-group full" id="equipSavedGroup" style="display:none;">
+            <label>Saved equipment at this Site</label>
+            <select id="f_equipSaved" onchange="onEquipPick(this.value)"></select>
+          </div>
+          <div class="form-group">
+            <label>Equipment Make <span style="font-weight:400;color:#9ca3af;">(optional)</span></label>
+            <input type="text" id="f_equipMake" placeholder="e.g. Daikin">
+          </div>
+          <div class="form-group">
+            <label>Equipment Model</label>
+            <input type="text" id="f_equipModel" placeholder="e.g. FTXM50">
+          </div>
           <div class="form-group full">
-            <label>Description of Work</label>
-            <textarea id="f_desc" placeholder="Describe the work required" oninput="clearErr(this)"></textarea>
+            <label>Equipment Location</label>
+            <input type="text" id="f_equipLocation" placeholder="Where the unit is in the building, e.g. Room 12, above the door">
+          </div>
+          <div class="form-group full">
+            <label>Reported Fault <span style="font-weight:400;color:#9ca3af;">(optional)</span></label>
+            <textarea id="f_fault" rows="2" placeholder="The problem as the Client described it"></textarea>
+          </div>
+          <div class="form-group full">
+            <label>Scope of Work</label>
+            <textarea id="f_scope" placeholder="What the Subcontractor is to do" oninput="clearErr(this)"></textarea>
+          </div>
+          <div class="form-group full">
+            <label>Exclusions <span style="font-weight:400;color:#9ca3af;">(optional)</span></label>
+            <textarea id="f_exclusions" rows="2" placeholder="Work this Work Order does not cover"></textarea>
           </div>
           <div class="form-group full">
             <label>Additional Notes <span style="font-weight:400; color:#9ca3af;">(optional)</span></label>
@@ -518,12 +657,19 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
         </div>
 
         <div style="margin-top:12px;">
-          <label style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Standard Requirements</label>
+          <label for="f_attachFiles" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Attachments</label>
+          <div style="font-size:13px; color:#374151; margin-bottom:8px;">The Client's photos, earlier reports or floor plans. The Subcontractor opens them from the Work Order's link. Up to 10 MB each; large photos are shrunk.</div>
+          <input type="file" id="f_attachFiles" multiple onchange="addAttachments(this.files); this.value = '';">
+          <ul class="attach-list" id="attachList" aria-label="Attached files"></ul>
+          <div id="attachErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <label style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Deliverables</label>
+          <div style="font-size:13px; color:#374151;">Always required: before-and-after photos and a job report.</div>
           <div class="checkbox-group">
-            <label class="checkbox-label"><input type="checkbox" id="cb_report" checked> Detailed report of findings</label>
-            <label class="checkbox-label"><input type="checkbox" id="cb_recs" checked> Additional recommendations</label>
-            <label class="checkbox-label"><input type="checkbox" id="cb_photos" checked> Before/after photos</label>
-            <label class="checkbox-label"><input type="checkbox" id="cb_quote"> Quote for additional works</label>
+            <label class="checkbox-label"><input type="checkbox" id="cb_recs" checked> Recommendations</label>
+            <label class="checkbox-label"><input type="checkbox" id="cb_quote"> Subcontractor Quote for additional work</label>
           </div>
         </div>
       </div>
@@ -550,9 +696,10 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
     </div><!-- /form-body -->
 
+    <div class="form-error" id="issueErr" role="alert"></div>
     <div class="generate-bar">
       <button class="btn btn-secondary btn-lg" onclick="clearForm()">↺ Clear</button>
-      <button class="btn btn-success btn-lg" onclick="generateWO()">📄 Generate Work Order</button>
+      <button class="btn btn-success btn-lg" id="generateBtn" onclick="generateWO()">📄 Generate Work Order</button>
     </div>
   </div>
 </main>
@@ -560,12 +707,12 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 <!-- ████ PREVIEW OVERLAY ████ -->
 <div class="preview-overlay" id="previewOverlay">
   <div class="preview-toolbar">
-    <button class="btn btn-secondary" onclick="closePreview()">← Back to Edit</button>
+    <button class="btn btn-secondary link-hide" onclick="closePreview()">← Back to Edit</button>
     <button class="btn btn-primary" onclick="downloadPDF()">⬇ Download PDF</button>
     <button class="btn" style="background:#555;color:white;" onclick="window.print()">🖨 Print</button>
-    <button class="btn" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
-    <button class="btn" style="background:#7c3aed;color:white;" onclick="useAsTemplate()">📋 Use as Template</button>
-    <button class="btn btn-success" onclick="newWO()">+ New Work Order</button>
+    <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
+    <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="useAsTemplate()">📋 Use as Template</button>
+    <button class="btn btn-success issue-only" onclick="newWO()">+ New Work Order</button>
   </div>
   <div class="wo-doc-wrap">
     <div id="wo-document"><!-- generated --></div>
@@ -587,9 +734,9 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
     </div>
     <div class="settings-body">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <span style="font-size:13px;color:#6b7280;">Last 50 generated work orders</span>
-        <button class="btn btn-danger" onclick="clearHistory()" style="font-size:12px;padding:5px 12px;">🗑 Clear History</button>
+        <span style="font-size:13px;color:#6b7280;">Every Work Order, newest first, from everyone</span>
       </div>
+      <input type="search" id="historySearch" aria-label="Search Work Orders" placeholder="Search by Work Order Number, Subcontractor or Site" oninput="onHistorySearch()">
       <div id="historyTableWrap" style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <thead>
@@ -599,6 +746,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">Subcontractor</th>
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">Site</th>
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">P.M.</th>
+              <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">Issued by</th>
               <th style="padding:8px 10px;text-align:right;color:#1a3a5c;">Total</th>
               <th style="padding:8px 10px;text-align:center;color:#1a3a5c;"></th>
             </tr>
@@ -606,6 +754,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
           <tbody id="historyTbody"></tbody>
         </table>
         <div id="historyEmpty" style="text-align:center;padding:32px;color:#9ca3af;font-size:13px;display:none;">No work orders generated yet.</div>
+        <div style="text-align:center;margin-top:12px;"><button class="btn btn-secondary" id="historyMore" onclick="loadMoreHistory()" style="display:none;">Show more</button></div>
       </div>
 
       <div style="margin-top:24px;padding-top:16px;border-top:1px solid #e5e7eb;">
@@ -654,21 +803,291 @@ let S = {
   email1: '', email2: '', offices: '',
   logo: '', startWO: 1001, currentWO: 1001,
   terms: '',
-  sigName: '', sigPhone: '', sigEmail: ''
+  sigName: '', sigPhone: '', sigEmail: '',
+  delivHours: 24,
+  staff: [],
+  invoiceText: '',
+  attendEmergencyHours: 4, attendUrgentHours: 24, attendNormalDays: 5
 };
 
-// Auto-complete data
-let A = { subs: [], sites: [], pms: [], contacts: [] };
+function positiveOr(value, fallback) {
+  const n = Number(value);
+  return n > 0 ? n : fallback;
+}
+
+// The Attend By for a Work Order issued at `from` with the given Priority:
+// Emergency and Urgent count hours straight through, Normal counts business
+// days (Monday to Friday) at the same time of day. Public holidays are not
+// skipped; the Project Manager overrides the Attend By when one gets in the way.
+function attendByFor(priority, from) {
+  const t = new Date(from);
+  if (priority === 'Emergency') return new Date(t.getTime() + positiveOr(S.attendEmergencyHours, 4) * 3600e3);
+  if (priority === 'Urgent')    return new Date(t.getTime() + positiveOr(S.attendUrgentHours, 24) * 3600e3);
+  let days = positiveOr(S.attendNormalDays, 5);
+  while (days > 0) {
+    t.setDate(t.getDate() + 1);
+    const wd = t.getDay();
+    if (wd !== 0 && wd !== 6) days--;
+  }
+  return t;
+}
+
+// e.g. "Wed 23/12/2026, 10:00 am"
+function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const pad = n => String(n).padStart(2, '0');
+  const wd = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()];
+  const hr = d.getHours() % 12 || 12;
+  return `${wd} ${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}, ${hr}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'am' : 'pm'}`;
+}
+
+const DEFAULT_INVOICE_TEXT = 'Send Subcontractor Invoices to {invoice email}, quoting Work Order Number {number} and Site {site}.';
+
+function staffByName(name) {
+  const n = (name || '').trim().toLowerCase();
+  return (S.staff || []).find(m => m.name.trim().toLowerCase() === n) || null;
+}
+
+function invoiceInstruction(woNum, siteName) {
+  return (S.invoiceText || DEFAULT_INVOICE_TEXT)
+    .split('{invoice email}').join(S.email1 || '[Invoice Email not set in Settings]')
+    .split('{number}').join(String(woNum))
+    .split('{site}').join(siteName || '');
+}
+
+function staffRowHTML(m) {
+  return `<div class="staff-row" style="display:grid; grid-template-columns:1.2fr 1fr 1.4fr auto; gap:8px; margin-bottom:6px;">
+    <input type="text" placeholder="Name" value="${h(m.name)}">
+    <input type="text" placeholder="Phone" value="${h(m.phone)}">
+    <input type="email" placeholder="Email" value="${h(m.email)}">
+    <button type="button" onclick="this.parentElement.remove()" style="font-size:11px;padding:3px 8px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Remove</button>
+  </div>`;
+}
+
+function addStaffRow() {
+  document.getElementById('staffList').insertAdjacentHTML('beforeend', staffRowHTML({ name: '', phone: '', email: '' }));
+  document.querySelector('#staffList .staff-row:last-child input').focus();
+}
+
+function readStaffRows() {
+  return [...document.querySelectorAll('#staffList .staff-row')].map(row => {
+    const [name, phone, email] = [...row.querySelectorAll('input')].map(i => i.value.trim());
+    return { name, phone, email };
+  }).filter(m => m.name);
+}
+
+function deliverablesDueHours() {
+  const n = Number(S.delivHours);
+  return n > 0 ? n : 24;
+}
+
+// Saved Subcontractors and Sites, shared through the database (#14).
+let A = { subs: [], sites: [] };
 // History log
 let H = [];
 
 // ═══════════════════════════════════════
 //  BOOT
 // ═══════════════════════════════════════
+// ═══════════════════════════════════════
+//  SHARED DATABASE AND SIGN-IN (docs/adr/0001)
+// ═══════════════════════════════════════
+const db = (window.supabase && window.WO_CONFIG)
+  ? window.supabase.createClient(window.WO_CONFIG.supabaseUrl, window.WO_CONFIG.supabaseKey)
+  : null;
+let currentUser = null;
+
+function showSignIn(message) {
+  currentUser = null;
+  document.body.classList.remove('signed-in');
+  document.body.classList.add('signed-out');
+  const err = document.getElementById('signInErr');
+  err.textContent = message || '';
+  err.style.display = message ? 'block' : 'none';
+}
+
+async function startSession() {
+  if (!db) {
+    showSignIn("The app couldn't load. Check your internet connection and reload the page.");
+    return;
+  }
+  const { data } = await db.auth.getSession();
+  if (data.session) onSignedIn(data.session.user);
+  else showSignIn();
+}
+
+async function signIn(e) {
+  e.preventDefault();
+  if (!db) return startSession();
+  const { data, error } = await db.auth.signInWithPassword({
+    email: document.getElementById('si_email').value.trim(),
+    password: document.getElementById('si_password').value,
+  });
+  if (error) {
+    showSignIn(/fetch|network/i.test(error.message)
+      ? "Couldn't reach the Work Orders database. Check your internet connection."
+      : 'That email and password do not match a staff login.');
+    return;
+  }
+  document.getElementById('si_password').value = '';
+  onSignedIn(data.user);
+}
+
+async function signOut() {
+  if (db) await db.auth.signOut();
+  H = [];
+  A = { subs: [], sites: [] };
+  S.lastIssuedWO = null;
+  persist();
+  showSignIn();
+}
+
+// The signed-in staff member's name, from the staff list by email.
+function signedInName() {
+  if (!currentUser) return '';
+  const email = (currentUser.email || '').toLowerCase();
+  const member = (S.staff || []).find(m => (m.email || '').toLowerCase() === email);
+  return member ? member.name : currentUser.email;
+}
+
+// The Project Manager defaults to whoever is signed in, and stays editable.
+function defaultProjectManager() {
+  const pm = document.getElementById('f_pm');
+  if (!pm.value.trim()) pm.value = signedInName();
+}
+
+async function onSignedIn(user) {
+  currentUser = user;
+  await importBrowserData();
+  await Promise.all([loadSharedSettings(), loadSharedLists()]);
+  document.body.classList.remove('signed-out');
+  document.body.classList.add('signed-in');
+  document.getElementById('signedInAs').textContent = `Signed in as ${signedInName()}`;
+  defaultProjectManager();
+  refreshCounter();
+  loadHistory();
+}
+
+// Settings kept in this browser only: the counter is in the database, and
+// the last Issued Work Order belongs to whoever issued it.
+const LOCAL_ONLY_SETTINGS = ['startWO', 'currentWO', 'lastIssuedWO'];
+
+function sharedSettings() {
+  const out = { ...S };
+  for (const key of LOCAL_ONLY_SETTINGS) delete out[key];
+  return out;
+}
+
+// Company Settings and the staff list, as the database has them now.
+async function loadSharedSettings() {
+  if (!db || !currentUser) return false;
+  const { data, error } = await db.from('company_settings').select('settings').eq('id', 1).maybeSingle();
+  if (error || !data) return false;
+  const local = {};
+  for (const key of LOCAL_ONLY_SETTINGS) local[key] = S[key];
+  S = { ...S, ...data.settings, ...local };
+  if (!S.terms) S.terms = defaultTerms(S.name || 'Your Company');
+  persist();
+  updateDatalists();
+  if (S.name) {
+    const b = document.getElementById('setupBanner');
+    if (b) b.remove();
+  }
+  return true;
+}
+
+// Saved Subcontractors and Sites, most recently used first.
+async function loadSharedLists() {
+  if (!db || !currentUser) return;
+  const [subs, sites] = await Promise.all([
+    db.from('subcontractors').select('entry').order('updated_at', { ascending: false }),
+    db.from('sites').select('entry').order('updated_at', { ascending: false }),
+  ]);
+  if (!subs.error) A.subs = subs.data.map(r => r.entry);
+  if (!sites.error) A.sites = sites.data.map(r => r.entry);
+  updateDatalists();
+  // A name typed before the lists arrived is filled in now.
+  const el = document.activeElement;
+  if (el && el.id === 'f_subName' && el.value.trim()) onSubInput(el.value);
+  if (el && el.id === 'f_siteName' && el.value.trim()) onSiteInput(el.value);
+}
+
+const nameKey = name => (name || '').trim().toLowerCase();
+
+// The first time staff sign in on a browser that saved Work Orders,
+// Subcontractors, Sites or Settings before they were shared, those are added
+// to the database. Work Orders keep their numbers and the counter moves above
+// every number this browser used. Anything already shared is kept, shared
+// Settings are only filled in if nobody has saved any yet, and running it
+// again adds nothing twice.
+async function importBrowserData() {
+  if (!db || localStorage.getItem('hvac_wo_imported')) return;
+  const readJSON = (key, fallback) => {
+    try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch(e) { return fallback; }
+  };
+  const old = readJSON('hvac_wo_auto', {});
+  const oldHistory = readJSON('hvac_wo_history', []);
+  const rows = list => (Array.isArray(list) ? list : []).filter(e => e && nameKey(e.name)).map(entry => ({ name_key: nameKey(entry.name), entry }));
+  const opts = { onConflict: 'name_key', ignoreDuplicates: true };
+  const results = [];
+  if (rows(old.subs).length)  results.push(await db.from('subcontractors').upsert(rows(old.subs), opts));
+  if (rows(old.sites).length) results.push(await db.from('sites').upsert(rows(old.sites), opts));
+
+  // Before sharing, each browser kept its own counter.
+  const usedBefore = localStorage.getItem('hvac_wo_history') !== null || S.highestIssuedWO;
+  let imported = null;
+  if (usedBefore) {
+    const highestUsed = Math.max(
+      Number(S.highestIssuedWO) || 0,
+      Number(S.currentWO) > Number(S.startWO) ? Number(S.currentWO) - 1 : 0,
+    );
+    const records = Array.isArray(oldHistory) ? oldHistory : [];
+    const { data, error } = await db.rpc('import_work_orders', { p_records: records, p_highest_used: highestUsed });
+    results.push({ error });
+    if (!error) imported = data;
+  }
+
+  if (S.name || (S.staff || []).length) {
+    const { data, error } = await db.from('company_settings').select('settings').eq('id', 1).maybeSingle();
+    results.push({ error });
+    if (data && !Object.keys(data.settings || {}).length) {
+      results.push(await db.from('company_settings').update({ settings: sharedSettings(), updated_at: new Date().toISOString() }).eq('id', 1));
+    }
+  }
+  if (results.every(r => !r.error)) localStorage.setItem('hvac_wo_imported', 'done');
+  if (imported) showImportNotice(imported);
+}
+
+function showImportNotice({ added = 0, already = 0, clashes = [] }) {
+  const parts = [];
+  if (added) parts.push(`${added} Work Order${added === 1 ? ' was' : 's were'} brought across from this browser into the shared history.`);
+  if (already && !added) parts.push('The Work Orders saved in this browser were already in the shared history.');
+  if (clashes.length) {
+    const list = clashes.map(n => '#' + n).join(', ');
+    parts.push(`${list} ${clashes.length === 1 ? 'was' : 'were'} not brought across because another Work Order already uses ${clashes.length === 1 ? 'that number' : 'those numbers'}. Check these with the other staff member.`);
+  }
+  if (!parts.length) return;
+  const el = document.getElementById('importNotice');
+  el.textContent = parts.join(' ');
+  el.style.display = 'block';
+}
+
+// The next Work Order Number, as the shared counter stands now.
+async function refreshCounter() {
+  if (!db || !currentUser) return;
+  const { data, error } = await db.from('work_order_counter').select('next_number').eq('id', 1).maybeSingle();
+  if (error || !data) return;
+  S.currentWO = data.next_number;
+  updateBadge();
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
-  loadAutoData();
-  loadHistory();
+  const token = linkTokenInAddress();
+  if (token !== null) openLinkPage(token.trim().toLowerCase());
+  else startSession();
   initDate();
   calcPricing();
   updateBadge();
@@ -682,20 +1101,13 @@ window.addEventListener('DOMContentLoaded', () => {
 // ═══════════════════════════════════════
 //  AUTOCOMPLETE
 // ═══════════════════════════════════════
-function loadAutoData() {
-  try {
-    const d = localStorage.getItem('hvac_wo_auto');
-    if (d) A = { ...A, ...JSON.parse(d) };
-  } catch(e) {}
-}
-function persistAutoData() {
-  try { localStorage.setItem('hvac_wo_auto', JSON.stringify(A)); } catch(e) {}
-}
 function updateDatalists() {
-  document.getElementById('dl_pms').innerHTML      = A.pms.map(v=>`<option value="${h(v)}">`).join('');
+  const pmNames = [...new Set((S.staff || []).map(m => m.name))];
+  const contacts = [...new Set(A.sites.map(s => s.contact).filter(Boolean))];
+  document.getElementById('dl_pms').innerHTML      = pmNames.map(v=>`<option value="${h(v)}">`).join('');
   document.getElementById('dl_subs').innerHTML     = A.subs.map(s=>`<option value="${h(s.name)}">`).join('');
   document.getElementById('dl_sites').innerHTML    = A.sites.map(s=>`<option value="${h(s.name)}">`).join('');
-  document.getElementById('dl_contacts').innerHTML = A.contacts.map(v=>`<option value="${h(v)}">`).join('');
+  document.getElementById('dl_contacts').innerHTML = contacts.map(v=>`<option value="${h(v)}">`).join('');
 }
 function onSubInput(val) {
   const m = A.subs.find(s => s.name.toLowerCase() === val.toLowerCase());
@@ -704,15 +1116,36 @@ function onSubInput(val) {
     if (m.state) document.getElementById('f_subState').value = m.state;
   }
 }
+// Offers the Equipment remembered for the Site, if it has any.
+function refreshEquipSaved(siteName) {
+  const m = A.sites.find(s => s.name.toLowerCase() === (siteName || '').trim().toLowerCase());
+  const units = (m && m.equipment) || [];
+  document.getElementById('f_equipSaved').innerHTML = '<option value="">— Choose saved equipment —</option>'
+    + units.map((u, i) => `<option value="${i}">${h(equipmentLabel(u))}</option>`).join('');
+  document.getElementById('equipSavedGroup').style.display = units.length ? 'block' : 'none';
+}
+
+function onEquipPick(i) {
+  if (i === '') return;
+  const m = A.sites.find(s => s.name.toLowerCase() === document.getElementById('f_siteName').value.trim().toLowerCase());
+  const u = m && m.equipment && m.equipment[i];
+  if (!u) return;
+  document.getElementById('f_equipMake').value = u.make || '';
+  document.getElementById('f_equipModel').value = u.model || '';
+  document.getElementById('f_equipLocation').value = u.location || '';
+}
+
 function onSiteInput(val) {
+  refreshEquipSaved(val);
   const m = A.sites.find(s => s.name.toLowerCase() === val.toLowerCase());
   if (m) {
     if (m.address) document.getElementById('f_siteAddr').value    = m.address;
     if (m.contact) document.getElementById('f_siteContact').value = m.contact;
     if (m.phone)   document.getElementById('f_sitePhone').value   = m.phone;
+    if (m.access)  document.getElementById('f_siteAccess').value  = m.access;
   }
 }
-function saveAutoEntry() {
+async function saveAutoEntry() {
   const subName  = document.getElementById('f_subName').value.trim();
   const subEmail = document.getElementById('f_subEmail').value.trim();
   const subState = document.getElementById('f_subState').value;
@@ -720,55 +1153,96 @@ function saveAutoEntry() {
   const siteAddr = document.getElementById('f_siteAddr').value.trim();
   const siteContact = document.getElementById('f_siteContact').value.trim();
   const sitePhone   = document.getElementById('f_sitePhone').value.trim();
-  const pm = document.getElementById('f_pm').value.trim();
+  const now = new Date().toISOString();
+  const saves = [];
 
   if (subName) {
-    const idx = A.subs.findIndex(s => s.name.toLowerCase() === subName.toLowerCase());
     const entry = { name: subName, email: subEmail, state: subState };
-    if (idx >= 0) A.subs[idx] = entry; else A.subs.unshift(entry);
-    A.subs = A.subs.slice(0, 30);
+    saves.push(db.from('subcontractors').upsert({ name_key: nameKey(subName), entry, updated_at: now }));
   }
   if (siteName) {
     const idx = A.sites.findIndex(s => s.name.toLowerCase() === siteName.toLowerCase());
-    const entry = { name: siteName, address: siteAddr, contact: siteContact, phone: sitePhone };
-    if (idx >= 0) A.sites[idx] = entry; else A.sites.unshift(entry);
-    A.sites = A.sites.slice(0, 30);
+    const access = document.getElementById('f_siteAccess').value.trim();
+    const equipment = idx >= 0 ? [...(A.sites[idx].equipment || [])] : [];
+    const unit = {
+      make: document.getElementById('f_equipMake').value.trim(),
+      model: document.getElementById('f_equipModel').value.trim(),
+      location: document.getElementById('f_equipLocation').value.trim(),
+    };
+    const key = u => [u.make, u.model, u.location].join('|').toLowerCase();
+    if (unit.make || unit.model || unit.location) {
+      const at = equipment.findIndex(u => key(u) === key(unit));
+      if (at >= 0) equipment.splice(at, 1);
+      equipment.unshift(unit);
+    }
+    const entry = { name: siteName, address: siteAddr, contact: siteContact, phone: sitePhone, access, equipment };
+    saves.push(db.from('sites').upsert({ name_key: nameKey(siteName), entry, updated_at: now }));
   }
-  if (pm && !A.pms.includes(pm)) { A.pms.unshift(pm); A.pms = A.pms.slice(0, 15); }
-  if (siteContact && !A.contacts.includes(siteContact)) { A.contacts.unshift(siteContact); A.contacts = A.contacts.slice(0, 30); }
 
-  persistAutoData();
-  updateDatalists();
+  const results = await Promise.all(saves);
+  if (results.some(r => r.error)) toast("The Work Order was issued, but the Subcontractor and Site couldn't be saved for next time.");
+  await loadSharedLists();
 }
 
 // ═══════════════════════════════════════
 //  HISTORY
 // ═══════════════════════════════════════
-function loadHistory() {
-  try {
-    const d = localStorage.getItem('hvac_wo_history');
-    if (d) H = JSON.parse(d);
-  } catch(e) {}
+// History is the shared list of issued Work Orders in the database.
+const HISTORY_PAGE = 50;
+let historyRequest = 0;
+let historyHasMore = false;
+
+// Loads Work Orders from the database, newest first, matching the search box.
+// With `more`, adds the next page to the ones already shown.
+async function loadHistory(more = false) {
+  if (!db || !currentUser) return;
+  const request = ++historyRequest;
+  const search = historySearchText();
+  let query = db.from('work_orders')
+    .select('number, record, issued_by_email, imported, link_token, link_revoked')
+    .order('number', { ascending: false })
+    .range(more ? H.length : 0, (more ? H.length : 0) + HISTORY_PAGE - 1);
+  if (search) {
+    const like = `*${search}*`;
+    const terms = [`record->>subName.ilike.${like}`, `record->>siteName.ilike.${like}`];
+    if (/^\d{1,9}$/.test(search)) terms.unshift(`number.eq.${search}`);
+    query = query.or(terms.join(','));
+  }
+  const { data, error } = await query;
+  if (error || request !== historyRequest) return;
+  const rows = data.map(row => ({
+    ...row.record,
+    woNum: row.number,
+    issuedBy: row.imported ? `Imported by ${row.issued_by_email || 'staff'}` : row.issued_by_email,
+    linkToken: row.link_token,
+    linkRevoked: row.link_revoked,
+  }));
+  H = more ? [...H, ...rows] : rows;
+  historyHasMore = data.length === HISTORY_PAGE;
+  if (document.getElementById('historyOverlay').classList.contains('active')) renderHistory();
 }
-function persistHistory() {
-  try { localStorage.setItem('hvac_wo_history', JSON.stringify(H)); } catch(e) {}
+
+// The search box's text, without characters the database search treats specially.
+function historySearchText() {
+  const box = document.getElementById('historySearch');
+  return (box ? box.value : '').replace(/[,()*"\\%:]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^#/, '');
 }
-// Generating issues the Work Order and uses its number. Generating again before
-// moving to the next number corrects that same Work Order instead of adding a
-// second history entry with the same number.
-function saveHistoryEntry(data) {
-  const correcting = S.lastIssuedWO === data.woNum && H.length && H[0].woNum === data.woNum;
-  if (correcting) H[0] = data;
-  else H.unshift(data);
-  H = H.slice(0, 50);
-  S.lastIssuedWO = data.woNum;
-  S.highestIssuedWO = Math.max(S.highestIssuedWO || 0, data.woNum);
-  persist();
-  persistHistory();
+
+let historySearchTimer = null;
+function onHistorySearch() {
+  clearTimeout(historySearchTimer);
+  historySearchTimer = setTimeout(() => loadHistory(), 250);
+}
+
+function loadMoreHistory() {
+  loadHistory(true);
 }
 function openHistory() {
+  document.getElementById('historySearch').value = '';
   renderHistory();
+  loadHistory();
   renderSavedSubs();
+  loadSharedLists().then(renderSavedSubs);
   document.getElementById('historyOverlay').classList.add('active');
 }
 function closeHistory() {
@@ -780,8 +1254,10 @@ function bgClickHistory(e) {
 function renderHistory() {
   const tbody = document.getElementById('historyTbody');
   const empty = document.getElementById('historyEmpty');
+  document.getElementById('historyMore').style.display = historyHasMore ? 'inline-block' : 'none';
   if (!H.length) {
     tbody.innerHTML = '';
+    empty.textContent = historySearchText() ? 'No Work Orders match your search.' : 'No work orders generated yet.';
     empty.style.display = 'block';
     return;
   }
@@ -793,9 +1269,16 @@ function renderHistory() {
       <td style="padding:8px 10px;">${h(r.subName)}</td>
       <td style="padding:8px 10px;">${h(r.siteName)}</td>
       <td style="padding:8px 10px;">${h(r.pm)}</td>
-      <td style="padding:8px 10px;text-align:right;font-weight:600;">${r.total}</td>
-      <td style="padding:8px 10px;text-align:center;">
+      <td style="padding:8px 10px;color:#6b7280;">${h(r.issuedBy)}</td>
+      <td style="padding:8px 10px;text-align:right;font-weight:600;">${h(r.total)}</td>
+      <td style="padding:8px 10px;text-align:center;white-space:nowrap;">
+        ${isCompleteRecord(r)
+          ? `<button onclick="viewFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#1a3a5c;border:none;border-radius:4px;cursor:pointer;color:white;font-weight:600;">View</button>`
+          : `<span style="font-size:11px;color:#9ca3af;">Incomplete record</span>`}
         <button onclick="reloadFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Load</button>
+        ${r.linkRevoked
+          ? `<div style="margin-top:4px;font-size:11px;color:#b91c1c;">Link revoked <button onclick="setLinkRevoked(${i}, false)" style="font-size:11px;padding:2px 6px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Restore link</button></div>`
+          : `<div style="margin-top:4px;"><button onclick="setLinkRevoked(${i}, true)" style="font-size:11px;padding:2px 6px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Revoke link</button></div>`}
       </td>
     </tr>`).join('');
 }
@@ -823,35 +1306,54 @@ function renderSavedSubs() {
       </tr>`).join('')}
     </tbody></table>`;
 }
-function deleteSub(i) {
-  A.subs.splice(i, 1);
-  persistAutoData();
-  updateDatalists();
+async function deleteSub(i) {
+  const sub = A.subs[i];
+  if (!sub) return;
+  const { error } = await db.from('subcontractors').delete().eq('name_key', nameKey(sub.name));
+  if (error) { toast("Couldn't remove the Subcontractor. Check your internet connection."); return; }
+  await loadSharedLists();
   renderSavedSubs();
-}
-function clearHistory() {
-  if (!confirm('Clear all work order history? This cannot be undone.')) return;
-  H = [];
-  persistHistory();
-  renderHistory();
 }
 function reloadFromHistory(i) {
   const r = H[i];
   closeHistory();
-  document.getElementById('f_subName').value    = r.subName   || '';
-  document.getElementById('f_subEmail').value   = r.subEmail  || '';
-  document.getElementById('f_subState').value   = r.subState  || '';
-  document.getElementById('f_siteName').value   = r.siteName  || '';
-  document.getElementById('f_siteAddr').value   = r.siteAddr  || '';
-  document.getElementById('f_siteContact').value= r.siteContact||'';
-  document.getElementById('f_sitePhone').value  = r.sitePhone || '';
-  document.getElementById('f_pm').value         = r.pm        || '';
-  document.getElementById('f_desc').value       = r.desc      || '';
-  document.getElementById('f_labour').value     = r.labour    || 0;
-  document.getElementById('f_materials').value  = r.materials || 0;
+  // Loading starts a new Work Order, so the past one is never overwritten.
+  S.lastIssuedWO = null;
+  persist();
+  refreshCounter();
+  const set = (id, val) => { document.getElementById(id).value = val; };
+  set('f_subName', r.subName || '');
+  set('f_subEmail', r.subEmail || '');
+  set('f_subState', r.subState || '');
+  set('f_siteName', r.siteName || '');
+  set('f_siteAddr', r.siteAddr || '');
+  set('f_siteContact', r.siteContact || '');
+  set('f_sitePhone', r.sitePhone || '');
+  set('f_siteAccess', r.siteAccess || '');
+  set('f_accessNotes', r.accessNotes || '');
+  set('f_pm', r.pm || '');
+  set('f_scope', r.scope || r.desc || '');
+  set('f_fault', r.fault || '');
+  set('f_exclusions', r.exclusions || '');
+  set('f_equipMake', r.equipMake || '');
+  set('f_equipModel', r.equipModel || '');
+  set('f_equipLocation', r.equipLocation || '');
+  refreshEquipSaved(r.siteName);
+  setAttachments(r.attachments);
+  set('f_labour', r.labour || 0);
+  set('f_materials', r.materials || 0);
+  if (isCompleteRecord(r)) {
+    set('f_callType', r.callTypeSel);
+    set('f_customCall', r.customCall || '');
+    set('f_priority', r.priority || '');
+    set('f_notes', r.notes || '');
+    document.getElementById('cb_recs').checked = !!r.recs;
+    document.getElementById('cb_quote').checked = !!r.quote;
+    toggleCustom();
+  }
   initDate();
   calcPricing();
-  toast('Form loaded from history — update details and generate a new WO');
+  toast('Loaded from history — generating issues a new Work Order');
 }
 
 function initDate() {
@@ -863,8 +1365,10 @@ function initDate() {
 // ═══════════════════════════════════════
 //  SETTINGS
 // ═══════════════════════════════════════
-function openSettings() {
+async function openSettings() {
+  await loadSharedSettings();
   document.getElementById('s_startWOErr').style.display = 'none';
+  document.getElementById('settingsErr').style.display = 'none';
   document.getElementById('s_name').value     = S.name;
   document.getElementById('s_abn').value      = S.abn;
   document.getElementById('s_phone').value    = S.phone;
@@ -878,6 +1382,14 @@ function openSettings() {
   document.getElementById('s_sigName').value  = S.sigName;
   document.getElementById('s_sigPhone').value = S.sigPhone;
   document.getElementById('s_sigEmail').value = S.sigEmail;
+  document.getElementById('s_delivHours').value = deliverablesDueHours();
+  document.getElementById('s_attendEmergencyHours').value = positiveOr(S.attendEmergencyHours, 4);
+  document.getElementById('s_attendUrgentHours').value = positiveOr(S.attendUrgentHours, 24);
+  document.getElementById('s_attendNormalDays').value = positiveOr(S.attendNormalDays, 5);
+  document.getElementById('s_invoiceText').value = S.invoiceText || DEFAULT_INVOICE_TEXT;
+  document.getElementById('s_publicUrl').value = S.publicUrl || '';
+  document.getElementById('s_publicUrlErr').style.display = 'none';
+  document.getElementById('staffList').innerHTML = (S.staff || []).map(staffRowHTML).join('');
   if (S.logo) {
     document.getElementById('logoPreview').innerHTML =
       `<img src="${S.logo}" style="max-height:55px;border:1px solid #e5e7eb;border-radius:4px;padding:4px;">
@@ -891,27 +1403,26 @@ function closeSettings() {
 function bgClickSettings(e) {
   if (e.target === document.getElementById('settingsOverlay')) closeSettings();
 }
-// The highest Work Order Number ever issued. A number is never reused, so the
-// starting number can only be set above it. Kept separately from history so
-// it survives Clear History; data saved before it existed falls back to the
-// numbers in history and how far the counter has moved.
-function highestUsedWO() {
-  return Math.max(
-    S.highestIssuedWO || 0,
-    S.lastIssuedWO || 0,
-    ...H.map(r => Number(r.woNum) || 0),
-    S.currentWO > S.startWO ? S.currentWO - 1 : 0
-  );
-}
-
-function saveSettings() {
+async function saveSettings() {
+  const publicUrl = document.getElementById('s_publicUrl').value.trim();
+  const urlErr = document.getElementById('s_publicUrlErr');
+  if (publicUrl && !/^https?:\/\/[^\s/?#]+[^\s?#]*$/i.test(publicUrl)) {
+    urlErr.textContent = 'Enter a web address starting with https://, or leave it blank.';
+    urlErr.style.display = 'block';
+    return;
+  }
+  urlErr.style.display = 'none';
   const startErr = document.getElementById('s_startWOErr');
   const ns  = parseInt(document.getElementById('s_startWO').value);
   const changingStart = !isNaN(ns) && ns > 0 && ns !== S.startWO;
-  if (changingStart && ns <= highestUsedWO()) {
-    startErr.textContent = `Starting number must be above ${highestUsedWO()}, the highest Work Order Number already used. Nothing was saved.`;
-    startErr.style.display = 'block';
-    return;
+  if (changingStart) {
+    // The database refuses a number at or below the highest already issued.
+    const { error } = await db.rpc('set_starting_number', { p_number: ns });
+    if (error) {
+      startErr.textContent = `${error.message} Nothing was saved.`;
+      startErr.style.display = 'block';
+      return;
+    }
   }
   startErr.style.display = 'none';
   S.name    = document.getElementById('s_name').value.trim();
@@ -925,12 +1436,29 @@ function saveSettings() {
   S.sigName  = document.getElementById('s_sigName').value.trim();
   S.sigPhone = document.getElementById('s_sigPhone').value.trim();
   S.sigEmail = document.getElementById('s_sigEmail').value.trim();
-  if (changingStart) {
-    S.startWO = ns;
-    S.currentWO = ns;
+  S.staff = readStaffRows();
+  S.publicUrl = publicUrl;
+  const it = document.getElementById('s_invoiceText').value.trim();
+  S.invoiceText = it === DEFAULT_INVOICE_TEXT ? '' : it;
+  for (const key of ['attendEmergencyHours', 'attendUrgentHours', 'attendNormalDays']) {
+    const n = parseInt(document.getElementById('s_' + key).value);
+    if (n > 0) S[key] = n;
+  }
+  const dh = parseInt(document.getElementById('s_delivHours').value);
+  if (dh > 0) S.delivHours = dh;
+  if (changingStart) S.startWO = ns;
+  const { error: saveError } = await db.from('company_settings')
+    .update({ settings: sharedSettings(), updated_at: new Date().toISOString() }).eq('id', 1);
+  if (saveError) {
+    await loadSharedSettings();
+    const err = document.getElementById('settingsErr');
+    err.textContent = "Couldn't save Settings. Check your internet connection and try again.";
+    err.style.display = 'block';
+    return;
   }
   persist();
-  updateBadge();
+  refreshCounter();
+  updateDatalists();
   closeSettings();
   const b = document.getElementById('setupBanner');
   if (b && S.name) b.remove();
@@ -989,7 +1517,8 @@ function clearForm() {
 }
 function resetFields() {
   ['f_pm','f_subName','f_subEmail','f_siteContact','f_siteName','f_siteAddr','f_sitePhone',
-   'f_desc','f_notes','f_customCall'].forEach(id => {
+   'f_fault','f_scope','f_exclusions','f_equipMake','f_equipModel','f_equipLocation',
+   'f_notes','f_customCall','f_attendBy','f_siteAccess','f_accessNotes'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -998,13 +1527,172 @@ function resetFields() {
   document.getElementById('f_callType').value  = 'Callout to site for after hours attendance';
   document.getElementById('f_labour').value    = '0';
   document.getElementById('f_materials').value = '0';
-  document.getElementById('cb_report').checked = true;
   document.getElementById('cb_recs').checked   = true;
-  document.getElementById('cb_photos').checked = true;
   document.getElementById('cb_quote').checked  = false;
   document.getElementById('customCallGroup').style.display = 'none';
+  refreshEquipSaved('');
+  clearAttachments();
+  defaultProjectManager();
   initDate();
   calcPricing();
+}
+
+// ═══════════════════════════════════════
+//  ATTACHMENTS (docs/adr/0003)
+// ═══════════════════════════════════════
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+// Files on the Work Order being written. `fresh` ones were uploaded for it and
+// aren't on any Issued Work Order yet, so removing one deletes the file.
+let attachments = [];
+let attachmentKey = 0;
+
+function fmtSize(bytes) {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function renderAttachList() {
+  document.getElementById('attachList').innerHTML = attachments.map(a => `
+    <li>
+      <span class="attach-name">${h(a.name)}</span>
+      <span class="attach-size">${a.uploading ? 'Uploading…' : fmtSize(a.size)}</span>
+      ${a.uploading ? '' : `<button type="button" onclick="removeAttachment(${a.key})" aria-label="Remove ${h(a.name)}" style="font-size:11px;padding:3px 8px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Remove</button>`}
+    </li>`).join('');
+}
+
+function showAttachErr(message) {
+  const err = document.getElementById('attachErr');
+  err.textContent = message;
+  err.style.display = message ? 'block' : 'none';
+}
+
+function readAsBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+// Photos over 1.5 MB are shrunk to at most 2000 pixels across, as JPEG.
+async function shrinkPhoto(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size <= 1.5 * 1024 * 1024 || !window.createImageBitmap) return file;
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) {
+    return file;
+  }
+}
+
+async function addAttachments(fileList) {
+  showAttachErr('');
+  const problems = [];
+  await Promise.all([...fileList].map(async original => {
+    const entry = { key: ++attachmentKey, name: original.name, size: original.size, uploading: true };
+    attachments.push(entry);
+    renderAttachList();
+    try {
+      const file = await shrinkPhoto(original);
+      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`${original.name} is ${fmtSize(file.size)}; files can be up to 10 MB.`);
+      const data = await readAsBase64(file);
+      const { data: row, error } = await db.from('attachments')
+        .insert({ name: file.name.slice(0, 200), content_type: file.type || 'application/octet-stream', size: file.size, data })
+        .select('id').single();
+      if (error) throw new Error(/fetch|network/i.test(error.message || '')
+        ? `${original.name} couldn't be uploaded. Check your internet connection and try again.`
+        : `${original.name} couldn't be uploaded: ${error.message}`);
+      Object.assign(entry, { id: row.id, name: file.name.slice(0, 200), type: file.type || 'application/octet-stream', size: file.size, uploading: false, fresh: true });
+    } catch (e) {
+      attachments = attachments.filter(a => a !== entry);
+      problems.push(e.message);
+    }
+    renderAttachList();
+  }));
+  if (problems.length) showAttachErr(problems.join(' '));
+}
+
+async function removeAttachment(key) {
+  const entry = attachments.find(a => a.key === key);
+  if (!entry || entry.uploading) return;
+  attachments = attachments.filter(a => a !== entry);
+  renderAttachList();
+  if (entry.fresh && db) await db.from('attachments').delete().eq('id', entry.id);
+}
+
+// Starts the list again; files uploaded for an unissued Work Order are deleted.
+function clearAttachments() {
+  const unused = attachments.filter(a => a.fresh && a.id).map(a => a.id);
+  attachments = [];
+  showAttachErr('');
+  renderAttachList();
+  if (unused.length && db) db.from('attachments').delete().in('id', unused);
+}
+
+// Loads an Issued Work Order's attachments, which stay with that Work Order.
+function setAttachments(list) {
+  clearAttachments();
+  attachments = (list || []).filter(a => a && a.id).map(a => ({ ...a, key: ++attachmentKey, fresh: false }));
+  renderAttachList();
+}
+
+function attachmentsForRecord() {
+  return attachments.filter(a => a.id && !a.uploading).map(({ id, name, type, size }) => ({ id, name, type, size }));
+}
+
+// The attachments as listed on the Work Order. On the link page each one opens.
+function attachmentsSection(r) {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const list = (r.attachments || []).filter(a => a && UUID.test(String(a.id)));
+  if (!list.length) return '';
+  const onLinkPage = document.body.classList.contains('link-view');
+  const items = list.map(a => `<li>${onLinkPage
+    ? `<button type="button" class="wo-attach-open" onclick="openLinkAttachment('${h(a.id)}')">${h(a.name)}</button>`
+    : h(a.name)} <span style="color:#6b7280;">(${fmtSize(a.size || 0)})</span></li>`).join('');
+  return `<div class="wo-section"><div class="wo-section-head">Attachments</div><div class="wo-section-body">
+    ${onLinkPage ? '' : '<div>Open these from the link to this Work Order in the email.</div>'}
+    <ul style="margin:4px 0 0 18px;">${items}</ul>
+    <div id="linkAttachErr" role="alert" style="display:none;color:#b91c1c;margin-top:4px;"></div></div></div>`;
+}
+
+// Types the browser can show safely; anything else is downloaded, so a file
+// can never run as a web page from this app's address.
+const VIEWABLE_TYPES = /^(image\/(png|jpeg|gif|webp|bmp)|application\/pdf|text\/plain|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+)$/;
+
+async function openLinkAttachment(id) {
+  const err = document.getElementById('linkAttachErr');
+  if (err) err.style.display = 'none';
+  const win = window.open('', '_blank');
+  const { data, error } = await db.rpc('attachment_for_link', { p_token: currentLinkToken, p_id: id });
+  if (error || !data) {
+    if (win) win.close();
+    if (err) {
+      err.textContent = 'This attachment is no longer available.';
+      err.style.display = 'block';
+    }
+    return;
+  }
+  const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+  const viewable = VIEWABLE_TYPES.test(data.type || '');
+  const url = URL.createObjectURL(new Blob([bytes], { type: viewable ? data.type : 'application/octet-stream' }));
+  if (viewable && win) {
+    win.location.href = url;
+  } else {
+    if (win) win.close();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = data.name || 'attachment';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
 }
 
 // ═══════════════════════════════════════
@@ -1015,7 +1703,7 @@ function validateForm() {
     { id: 'f_subName',  label: 'Subcontractor Name' },
     { id: 'f_siteName', label: 'Site Name' },
     { id: 'f_siteAddr', label: 'Site Address' },
-    { id: 'f_desc',     label: 'Description of Work' },
+    { id: 'f_scope',    label: 'Scope of Work' },
   ];
   let first = null;
   required.forEach(f => {
@@ -1079,135 +1767,296 @@ function onCallTypeChange() {
   hidePriorityErr();
 }
 
-function generateWO() {
-  if (!validateForm()) return;
-  const date    = document.getElementById('f_date').value;
-  const pm      = document.getElementById('f_pm').value;
-  const subName = document.getElementById('f_subName').value;
-  const subState= document.getElementById('f_subState').value;
-  const siteName= document.getElementById('f_siteName').value;
-  const siteContact = document.getElementById('f_siteContact').value;
-  const siteAddr    = document.getElementById('f_siteAddr').value;
-  const sitePhone   = document.getElementById('f_sitePhone').value;
-  const callTypeSel = document.getElementById('f_callType').value;
-  const callType    = callTypeSel === 'Custom'
-    ? document.getElementById('f_customCall').value : callTypeSel;
-  const priority = document.getElementById('f_priority').value;
-  const desc     = document.getElementById('f_desc').value;
-  const notes    = document.getElementById('f_notes').value;
-  const labour   = parseFloat(document.getElementById('f_labour').value) || 0;
-  const mats     = parseFloat(document.getElementById('f_materials').value) || 0;
-  const sub      = labour + mats;
-  const gst      = sub * 0.1;
-  const total    = sub + gst;
+// A Work Order record holds everything printed on the Work Order, including
+// the company details and Terms and Conditions as they stood when it was
+// Issued, so history can reprint it exactly. Records saved before this
+// existed have no `record` version and are shown as incomplete.
+const RECORD_VERSION = 2;
 
-  // Logo
+function collectWorkOrder() {
+  const v = id => document.getElementById(id).value;
+  const callTypeSel = v('f_callType');
+  const labour = parseFloat(v('f_labour')) || 0;
+  const materials = parseFloat(v('f_materials')) || 0;
+  const total = (labour + materials) * 1.1;
+  return {
+    record: RECORD_VERSION,
+    woNum: S.currentWO,
+    dateRaw: v('f_date'), date: fmtDate(v('f_date')),
+    pm: v('f_pm'),
+    pmPhone: (staffByName(v('f_pm')) || {}).phone || '',
+    pmEmail: (staffByName(v('f_pm')) || {}).email || '',
+    invoiceLine: invoiceInstruction('{number}', v('f_siteName')),
+    subName: v('f_subName'), subEmail: v('f_subEmail').trim(), subState: v('f_subState'),
+    siteName: v('f_siteName'), siteAddr: v('f_siteAddr'),
+    siteContact: v('f_siteContact'), sitePhone: v('f_sitePhone'),
+    siteAccess: v('f_siteAccess').trim(), accessNotes: v('f_accessNotes').trim(),
+    callTypeSel, customCall: v('f_customCall'),
+    callType: callTypeSel === 'Custom' ? v('f_customCall') : callTypeSel,
+    priority: v('f_priority'),
+    attendBy: v('f_attendBy')
+      ? new Date(v('f_attendBy')).toISOString()
+      : attendByFor(v('f_priority'), Date.now()).toISOString(),
+    fault: v('f_fault').trim(), scope: v('f_scope').trim(), exclusions: v('f_exclusions').trim(),
+    equipMake: v('f_equipMake').trim(), equipModel: v('f_equipModel').trim(), equipLocation: v('f_equipLocation').trim(),
+    notes: v('f_notes'),
+    recs: document.getElementById('cb_recs').checked,
+    quote: document.getElementById('cb_quote').checked,
+    delivHours: deliverablesDueHours(),
+    labour, materials, total: fmt(total),
+    company: { name: S.name, abn: S.abn, phone: S.phone, website: S.website, offices: S.offices },
+    terms: S.terms || defaultTerms(S.name || 'Your Company'),
+    attachments: attachmentsForRecord(),
+  };
+}
+
+// Draws a Work Order record as the printed document. The logo is the only
+// part taken from current Settings: storing an image in every history entry
+// would quickly fill the browser's storage.
+function equipmentLabel(u) {
+  return [[u.make, u.model].filter(Boolean).join(' '), u.location].filter(Boolean).join(' – ');
+}
+
+// The Equipment, Reported Fault, Scope of Work and Exclusions sections.
+// Records from before the description was split show it as the Scope of Work.
+function workSections(r) {
+  const block = (head, body) => body
+    ? `<div class="wo-section"><div class="wo-section-head">${head}</div><div class="wo-section-body">${body}</div></div>` : '';
+  const unit = [h([r.equipMake, r.equipModel].filter(Boolean).join(' ')), h(r.equipLocation)].filter(Boolean).join('<br>');
+  return block('Equipment', unit)
+    + block('Reported Fault', h(r.fault))
+    + block('Scope of Work', h(r.scope || r.desc))
+    + block('Exclusions', h(r.exclusions));
+}
+
+function renderWorkOrder(r) {
+  const co = r.company;
+  const sub = r.labour + r.materials, gst = sub * 0.1, total = sub + gst;
+
   const logoHTML = S.logo
     ? `<div class="wo-logo"><img src="${S.logo}" alt="logo"></div>`
     : `<div class="wo-logo"><div class="wo-logo-placeholder">Your<br>Logo</div></div>`;
 
-  // Company info lines
-  const coLines = [S.phone ? `Tel. ${h(S.phone)}` : '', S.website ? h(S.website) : '', S.abn ? `ABN ${h(S.abn)}` : ''].filter(Boolean).join('<br>');
+  const coLines = [co.phone ? `Tel. ${h(co.phone)}` : '', co.website ? h(co.website) : '', co.abn ? `ABN ${h(co.abn)}` : ''].filter(Boolean).join('<br>');
 
-  // Offices
-  const officeLines = S.offices
-    ? S.offices.split('\n').filter(l=>l.trim()).map(l=>`<div>${h(l.trim())}</div>`).join('')
+  const officeLines = co.offices
+    ? co.offices.split('\n').filter(l=>l.trim()).map(l=>`<div>${h(l.trim())}</div>`).join('')
     : '<div style="color:#bbb;font-style:italic;">[Add office addresses in Settings]</div>';
 
-  // Bullet items
   let bullets = `
-    <li>Date: ${fmtDate(date)}</li>
-    <li>Site Contact: ${h(siteContact)}</li>
-    <li><b>Description:</b> ${h(desc)}</li>
-    <li><b>Priority:</b> ${h(priority)}</li>
+    <li>Date: ${h(r.date)}</li>
+    <li>Site Contact: ${h(r.siteContact)}</li>
+    <li><b>Priority:</b> ${h(r.priority)}</li>
   `;
-  if (document.getElementById('cb_report').checked) bullets += `<li>Provide detailed report of findings</li>`;
-  if (document.getElementById('cb_recs').checked)   bullets += `<li>Provide additional recommendations as required</li>`;
-  if (document.getElementById('cb_photos').checked) bullets += `<li>Provide before/after photos</li>`;
-  if (document.getElementById('cb_quote').checked)  bullets += `<li>Provide quote for any additional works required</li>`;
-  if (notes) bullets += `<li>${h(notes)}</li>`;
+  // Deliverables: photos and a job report are always required for the Work
+  // Order to be Completed (see the Terms and Conditions); the rest are optional.
+  bullets += `<li>Provide before-and-after photos</li>`;
+  bullets += `<li>Provide a job report of findings</li>`;
+  if (r.recs)  bullets += `<li>Provide recommendations as required</li>`;
+  if (r.quote) bullets += `<li>Provide a Subcontractor Quote for any additional work required</li>`;
+  bullets += `<li><b>Deliverables are due within ${h(r.delivHours)} hours of attending site.</b></li>`;
+  if (r.notes) bullets += `<li>${h(r.notes)}</li>`;
 
-  // Terms
-  const termsText = S.terms || defaultTerms(S.name || 'Your Company');
-  const termsHTML = termsText.split('\n').filter(l=>l.trim())
+  const termsHTML = r.terms.split('\n').filter(l=>l.trim())
     .map(l=>`<div class="wo-terms-item">${h(l)}</div>`).join('');
 
-  // Render
-  document.getElementById('wo-document').innerHTML = `
+  return `
     <div class="wo-top">
       <div class="wo-logo-block">
         ${logoHTML}
         <div>
-          <div class="wo-co-name">${h(S.name) || '<em style="color:#c00;">Company Name</em>'}</div>
+          <div class="wo-co-name">${h(co.name) || '<em style="color:#c00;">Company Name</em>'}</div>
           <div class="wo-co-detail">${coLines || '<em style="color:#c00;">Set details in Settings</em>'}</div>
         </div>
       </div>
       <div class="wo-offices">${officeLines}</div>
     </div>
 
-    <div class="wo-title">WORK ORDER NO. ${S.currentWO}</div>
+    <div class="wo-title">WORK ORDER NO. ${h(r.woNum)}</div>
 
     <div class="wo-sub">
-      ${h(subName) || '<em style="color:#bbb;">Subcontractor Name</em>'}<br>
-      ${h(subState)}
+      ${h(r.subName) || '<em style="color:#bbb;">Subcontractor Name</em>'}<br>
+      ${h(r.subState)}
     </div>
 
     <hr class="wo-rule">
     <table class="wo-info">
       <tr>
         <td class="lbl">Site Name</td>
-        <td>${h(siteName)}</td>
+        <td>${h(r.siteName)}</td>
         <td class="lbl" style="padding-left:28px;">Site Contact</td>
-        <td>${h(siteContact)}</td>
+        <td>${h(r.siteContact)}</td>
       </tr>
       <tr>
         <td class="lbl">Site Address</td>
-        <td>${h(siteAddr)}</td>
+        <td>${h(r.siteAddr)}</td>
         <td class="lbl" style="padding-left:28px;">Site Phone</td>
-        <td>${h(sitePhone)}</td>
+        <td>${h(r.sitePhone)}</td>
       </tr>
       <tr>
-        <td class="lbl">Date</td><td>${fmtDate(date)}</td>
-        <td></td><td></td>
+        <td class="lbl">Date</td><td>${h(r.date)}</td>
+        <td class="lbl" style="padding-left:28px;">Attend By</td><td><b>${h(fmtDateTime(r.attendBy))}</b></td>
       </tr>
       <tr>
-        <td class="lbl">P.M.</td><td>${h(pm)}</td>
-        <td></td><td></td>
+        <td class="lbl">P.M.</td><td>${h(r.pm)}</td>
+        <td class="lbl" style="padding-left:28px;">P.M. Contact</td>
+        <td>${[r.pmPhone, r.pmEmail].filter(Boolean).map(h).join('<br>')}</td>
       </tr>
     </table>
     <hr class="wo-rule">
+    ${(r.siteAccess || r.accessNotes) ? `
+    <div class="wo-access">
+      <div class="wo-desc-head">Site Access Details</div>
+      ${r.siteAccess ? `<div class="wo-access-text">${h(r.siteAccess)}</div>` : ''}
+      ${r.accessNotes ? `<div class="wo-access-text"><b>For this Work Order:</b> ${h(r.accessNotes)}</div>` : ''}
+    </div>` : ''}
 
     <div class="wo-desc-head">Description</div>
-    <div class="wo-callout">${h(callType)}</div>
+    <div class="wo-callout">${h(r.callType)}</div>
+    ${workSections(r)}
+    ${attachmentsSection(r)}
     <ul class="wo-bullets">${bullets}</ul>
+    ${r.invoiceLine ? `<div class="wo-invoicing"><b>Invoicing:</b> ${h(r.invoiceLine.split('{number}').join(r.woNum))}</div>` : ''}
 
     <div class="wo-terms-wrap">
-      <div class="wo-terms-title">${h(S.name || 'Company')} Payment Terms &amp; Conditions</div>
+      <div class="wo-terms-title">${h(co.name || 'Company')} Payment Terms &amp; Conditions</div>
       ${termsHTML}
     </div>
 
     <div class="wo-pricing-wrap">
       <hr class="wo-rule">
-      <div class="wo-pr-row"><span>Labour</span><span>${fmt(labour)}</span></div>
-      <div class="wo-pr-row"><span>Materials</span><span>${fmt(mats)}</span></div>
+      <div class="wo-pr-row"><span>Labour</span><span>${fmt(r.labour)}</span></div>
+      <div class="wo-pr-row"><span>Materials</span><span>${fmt(r.materials)}</span></div>
       <div class="wo-pr-row"><span>Sub-Total ex GST</span><span>${fmt(sub)}</span></div>
       <div class="wo-pr-row"><span>GST</span><span>${fmt(gst)}</span></div>
       <div class="wo-pr-total"><span>Total</span><span>${fmt(total)}</span></div>
       <hr class="wo-thin-rule">
     </div>
   `;
+}
 
-  // Save autocomplete + history
-  saveAutoEntry();
-  saveHistoryEntry({
-    woNum: S.currentWO, date: fmtDate(date),
-    subName, subEmail: document.getElementById('f_subEmail').value.trim(),
-    subState, siteName, siteAddr, siteContact, sitePhone, pm, desc,
-    labour, materials: mats, total: fmt(total)
-  });
+// The address Subcontractors open a Work Order's link at: the web address in
+// Settings, or else the address this app is opened from (if it's a web address).
+function linkBase() {
+  if (S.publicUrl) return S.publicUrl;
+  return /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '';
+}
 
+function workOrderLink(r) {
+  const base = r && r.linkToken && !r.linkRevoked ? linkBase() : '';
+  return base ? `${base}?wo=${r.linkToken}` : '';
+}
+
+// Fetches the link token the database gave an Issued Work Order.
+async function attachLink(record) {
+  const { data, error } = await db.from('work_orders').select('link_token, link_revoked').eq('number', record.woNum).maybeSingle();
+  if (!error && data) {
+    record.linkToken = data.link_token;
+    record.linkRevoked = data.link_revoked;
+  }
+}
+
+async function setLinkRevoked(i, revoked) {
+  const r = H[i];
+  if (!r) return;
+  const { error } = await db.rpc('set_work_order_link_revoked', { p_number: r.woNum, p_revoked: revoked });
+  if (error) { toast("Couldn't change the link. Check your internet connection."); return; }
+  toast(revoked ? `Link for #${r.woNum} revoked` : `Link for #${r.woNum} restored`);
+  await loadHistory();
+}
+
+// ── The read-only link page (index.html?wo=<token>) ──
+function linkTokenInAddress() {
+  return new URLSearchParams(location.search).get('wo');
+}
+
+function showLinkMessage(title, text) {
+  document.getElementById('linkMessageTitle').textContent = title;
+  document.getElementById('linkMessageText').textContent = text;
+  document.getElementById('linkMessage').style.display = 'block';
+}
+
+let currentLinkToken = '';
+async function openLinkPage(token) {
+  currentLinkToken = token;
+  document.body.classList.add('link-view');
+  document.title = 'Work Order';
+  const unavailable = () => showLinkMessage('This Work Order is no longer available',
+    'Contact the company that sent you this link if you still need it.');
+  if (!/^[0-9a-f]{64}$/.test(token)) return unavailable();
+  if (!db) return showLinkMessage("The Work Order couldn't load", 'Check your internet connection and reload the page.');
+  const { data, error } = await db.rpc('work_order_for_link', { p_token: token });
+  if (error) {
+    return /fetch|network/i.test(error.message || '') || navigator.onLine === false
+      ? showLinkMessage("The Work Order couldn't load", 'Check your internet connection and reload the page.')
+      : unavailable();
+  }
+  if (!data || !data.record) return unavailable();
+  S.logo = data.logo || '';
+  showPreview(data.record, true);
+  document.title = `Work Order #${data.record.woNum}`;
+}
+
+// The Work Order shown in the preview: the one just issued, or a past one
+// being reprinted from history.
+let previewRecord = null;
+
+function showPreview(record, reprint) {
+  previewRecord = record;
+  document.getElementById('wo-document').innerHTML = renderWorkOrder(record);
+  document.getElementById('previewOverlay').classList.toggle('reprint', !!reprint);
   document.getElementById('previewOverlay').classList.add('active');
   window.scrollTo(0, 0);
+}
+
+// Generating issues the Work Order in the shared database, which hands out
+// its number. Generating again before starting a new Work Order corrects the
+// one just issued (S.lastIssuedWO) instead of using another number.
+let issuing = false;
+async function generateWO() {
+  if (!validateForm() || issuing) return;
+  const err = document.getElementById('issueErr');
+  err.style.display = 'none';
+  if (attachments.some(a => a.uploading)) {
+    err.textContent = 'Wait for the attachments to finish uploading, then generate the Work Order.';
+    err.style.display = 'block';
+    return;
+  }
+  issuing = true;
+  document.getElementById('generateBtn').disabled = true;
+  try {
+    await Promise.all([loadSharedSettings(), loadSharedLists()]);
+    const record = collectWorkOrder();
+    const { data, error } = await db.rpc('issue_work_order', { p_record: record, p_correct: S.lastIssuedWO || null });
+    if (error) throw error;
+    record.woNum = data;
+    S.lastIssuedWO = data;
+    persist();
+    attachments.forEach(a => { a.fresh = false; });
+    await attachLink(record);
+    showPreview(record, false);
+    saveAutoEntry();
+    refreshCounter();
+    loadHistory();
+  } catch (e) {
+    err.textContent = navigator.onLine === false || /fetch|network/i.test(e.message || '')
+      ? "Couldn't reach the Work Orders database. Check your internet connection and try again. Nothing was issued."
+      : `The Work Order wasn't issued: ${e.message}`;
+    err.style.display = 'block';
+    err.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } finally {
+    issuing = false;
+    document.getElementById('generateBtn').disabled = false;
+  }
+}
+
+function isCompleteRecord(r) {
+  return (r.record || 0) >= RECORD_VERSION;
+}
+
+function viewFromHistory(i) {
+  closeHistory();
+  showPreview(H[i], true);
 }
 
 // ═══════════════════════════════════════
@@ -1215,8 +2064,8 @@ function generateWO() {
 // ═══════════════════════════════════════
 function downloadPDF() {
   const el = document.getElementById('wo-document');
-  const dateStr = fmtDate(document.getElementById('f_date').value).replace(/\//g,'-');
-  const filename = `WorkOrder_${S.currentWO}_${dateStr}.pdf`;
+  const dateStr = (previewRecord ? previewRecord.date : fmtDate(document.getElementById('f_date').value)).replace(/\//g,'-');
+  const filename = `WorkOrder_${previewRecord ? previewRecord.woNum : S.currentWO}_${dateStr}.pdf`;
   html2pdf().set({
     margin: 0,
     filename: filename,
@@ -1229,32 +2078,35 @@ function closePreview() {
   document.getElementById('previewOverlay').classList.remove('active');
 }
 function newWO() {
-  S.currentWO++;
+  S.lastIssuedWO = null;
   persist();
-  updateBadge();
   closePreview();
   resetFields();
-  toast(`Ready — Work Order #${S.currentWO}`);
+  refreshCounter();
+  toast('Ready for a new Work Order');
 }
 function useAsTemplate() {
-  // Keep all form values, just increment the WO number and close preview
-  S.currentWO++;
+  // Keep the Subcontractor, Site and Project Manager for a new Work Order
+  S.lastIssuedWO = null;
   persist();
-  updateBadge();
   closePreview();
+  refreshCounter();
   // Reset only pricing and date, keep subcontractor/site/PM
   document.getElementById('f_labour').value    = '0';
   document.getElementById('f_materials').value = '0';
-  document.getElementById('f_desc').value      = '';
+  for (const id of ['f_fault','f_scope','f_exclusions','f_equipMake','f_equipModel','f_equipLocation'])
+    document.getElementById(id).value = '';
+  document.getElementById('f_equipSaved').value = '';
+  clearAttachments();
   document.getElementById('f_notes').value     = '';
   document.getElementById('f_priority').value  = '';
-  document.getElementById('cb_report').checked = true;
+  document.getElementById('f_attendBy').value  = '';
+  document.getElementById('f_accessNotes').value = '';
   document.getElementById('cb_recs').checked   = true;
-  document.getElementById('cb_photos').checked = true;
   document.getElementById('cb_quote').checked  = false;
   initDate();
   calcPricing();
-  toast(`Template loaded — WO #${S.currentWO} ready. Site & subcontractor kept.`);
+  toast('Template loaded — Site and Subcontractor kept for a new Work Order.');
 }
 
 // ═══════════════════════════════════════
@@ -1295,19 +2147,22 @@ function openEmailModal() {
   const siteName = document.getElementById('f_siteName').value || 'site';
   const pm       = document.getElementById('f_pm').value || '';
   const coName   = S.name || 'Our Company';
+  const link     = workOrderLink(previewRecord);
 
   // Build signature block
-  const sigLines = [
-    S.sigName  || pm || '',
-    coName,
-    S.sigPhone || S.phone || '',
-    S.sigEmail || ''
-  ].filter(Boolean).join('\n');
+  const member = staffByName(pm);
+  const sigLines = (member
+    ? [member.name, coName, member.phone, member.email]
+    : [S.sigName || pm || '', coName, S.sigPhone || S.phone || '', S.sigEmail || '']
+  ).filter(Boolean).join('\n');
 
   const body =
 `Hi ${subName},
 
-Please find attached work order for site attendance.
+Please find attached work order for site attendance.${link ? `
+
+You can also view this work order online, including on a phone on site (no login needed):
+${link}` : ''}
 
 Please proceed with this work order request and provide an ETA for arrival once scheduled.
 
@@ -1319,7 +2174,7 @@ Regards,
 ${sigLines}`;
 
   document.getElementById('em_to').value      = subEmail;
-  document.getElementById('em_subject').value = `Work Order #${S.currentWO} – ${siteName}`;
+  document.getElementById('em_subject').value = `Work Order #${previewRecord ? previewRecord.woNum : S.currentWO} – ${siteName}`;
   document.getElementById('emailBodyTA').value = body;
 
   document.getElementById('emailOverlay').classList.add('active');
