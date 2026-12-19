@@ -15,6 +15,11 @@ module.exports = defineConfig({
   timeout: 45_000,
   // Issuing a Work Order waits on the hosted database, which can be slow.
   expect: { timeout: 15_000 },
+  webServer: {
+    command: 'node tests/serve.js',
+    url: 'http://localhost:4173/index.html',
+    reuseExistingServer: true,
+  },
   use: {
     browserName: 'chromium',
     // Work Orders are issued in Australia; dates and Attend By times are
@@ -22,6 +27,6 @@ module.exports = defineConfig({
     timezoneId: 'Australia/Sydney',
     locale: 'en-AU',
     trace: 'off',
-    ...(proxy && { launchOptions: { proxy: { server: proxy } } }),
+    ...(proxy && { launchOptions: { proxy: { server: proxy, bypass: 'localhost,127.0.0.1' } } }),
   },
 });
