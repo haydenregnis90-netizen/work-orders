@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, fillWorkOrder, generate } = require('./app');
+const { openApp, fillWorkOrder, generate, saveSettings } = require('./app');
 
 const workOrder = page => page.locator('#wo-document');
 
@@ -43,7 +43,7 @@ test('changing the due time in Settings changes the Work Order', async ({ page }
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#s_delivHours')).toHaveValue('24');
   await page.locator('#s_delivHours').fill('48');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await saveSettings(page);
 
   await fillWorkOrder(page);
   await generate(page);

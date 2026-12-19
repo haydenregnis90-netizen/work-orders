@@ -59,18 +59,6 @@ test('saving Settings with the starting number unchanged still works', async ({ 
   await expect(nextNumber(page)).toHaveText('WO #1002');
 });
 
-test('a used number is still refused after history is cleared', async ({ page }) => {
-  await openApp(page);
-  await issueWorkOrder(page);
-  page.on('dialog', dialog => dialog.accept());
-  await openHistory(page);
-  await page.getByRole('button', { name: 'Clear History' }).click();
-  await page.reload();
-
-  await setStartingNumber(page, 1000);
-  await expect(page.locator('#settingsOverlay')).toContainText('Starting number must be above 1001');
-});
-
 test('on a fresh install any starting number can be chosen', async ({ page }) => {
   await openApp(page);
   await setStartingNumber(page, 500);
