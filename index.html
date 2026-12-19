@@ -465,6 +465,7 @@ body.signed-out .signin-overlay { display: block; }
       </div>
 
       <div style="display:flex; gap:10px; justify-content:flex-end; padding-top:16px; border-top:1px solid #e5e7eb; margin-top:4px;">
+        <div id="settingsErr" role="alert" style="display:none; margin-right:auto; align-self:center; font-size:13px; color:#dc2626;"></div>
         <button class="btn btn-secondary" onclick="closeSettings()">Cancel</button>
         <button class="btn btn-success" onclick="saveSettings()">✓ Save Settings</button>
       </div>
@@ -511,7 +512,7 @@ body.signed-out .signin-overlay { display: block; }
         <div class="form-grid">
           <div class="form-group">
             <label>Company Name</label>
-            <input type="text" id="f_subName" placeholder="Subcontractor company name" list="dl_subs" oninput="onSubInput(this.value);clearErr(this)">
+            <input type="text" id="f_subName" placeholder="Subcontractor company name" list="dl_subs" onfocus="loadSharedLists()" oninput="onSubInput(this.value);clearErr(this)">
           </div>
           <div class="form-group">
             <label>State</label>
@@ -535,7 +536,7 @@ body.signed-out .signin-overlay { display: block; }
         <div class="form-grid">
           <div class="form-group">
             <label>Site Name</label>
-            <input type="text" id="f_siteName" placeholder="Site name" list="dl_sites" oninput="onSiteInput(this.value);clearErr(this)">
+            <input type="text" id="f_siteName" placeholder="Site name" list="dl_sites" onfocus="loadSharedLists()" oninput="onSiteInput(this.value);clearErr(this)">
           </div>
           <div class="form-group">
             <label>Site Contact</label>
@@ -846,8 +847,8 @@ function deliverablesDueHours() {
   return n > 0 ? n : 24;
 }
 
-// Auto-complete data
-let A = { subs: [], sites: [], pms: [], contacts: [] };
+// Saved Subcontractors and Sites, shared through the database (#14).
+let A = { subs: [], sites: [] };
 // History log
 let H = [];
 
@@ -901,6 +902,7 @@ async function signIn(e) {
 async function signOut() {
   if (db) await db.auth.signOut();
   H = [];
+  A = { subs: [], sites: [] };
   S.lastIssuedWO = null;
   persist();
   showSignIn();
@@ -920,14 +922,85 @@ function defaultProjectManager() {
   if (!pm.value.trim()) pm.value = signedInName();
 }
 
-function onSignedIn(user) {
+async function onSignedIn(user) {
   currentUser = user;
+  await importBrowserData();
+  await Promise.all([loadSharedSettings(), loadSharedLists()]);
   document.body.classList.remove('signed-out');
   document.body.classList.add('signed-in');
   document.getElementById('signedInAs').textContent = `Signed in as ${signedInName()}`;
   defaultProjectManager();
   refreshCounter();
   loadHistory();
+}
+
+// Settings kept in this browser only: the counter is in the database, and
+// the last Issued Work Order belongs to whoever issued it.
+const LOCAL_ONLY_SETTINGS = ['startWO', 'currentWO', 'lastIssuedWO'];
+
+function sharedSettings() {
+  const out = { ...S };
+  for (const key of LOCAL_ONLY_SETTINGS) delete out[key];
+  return out;
+}
+
+// Company Settings and the staff list, as the database has them now.
+async function loadSharedSettings() {
+  if (!db || !currentUser) return false;
+  const { data, error } = await db.from('company_settings').select('settings').eq('id', 1).maybeSingle();
+  if (error || !data) return false;
+  const local = {};
+  for (const key of LOCAL_ONLY_SETTINGS) local[key] = S[key];
+  S = { ...S, ...data.settings, ...local };
+  if (!S.terms) S.terms = defaultTerms(S.name || 'Your Company');
+  persist();
+  updateDatalists();
+  if (S.name) {
+    const b = document.getElementById('setupBanner');
+    if (b) b.remove();
+  }
+  return true;
+}
+
+// Saved Subcontractors and Sites, most recently used first.
+async function loadSharedLists() {
+  if (!db || !currentUser) return;
+  const [subs, sites] = await Promise.all([
+    db.from('subcontractors').select('entry').order('updated_at', { ascending: false }),
+    db.from('sites').select('entry').order('updated_at', { ascending: false }),
+  ]);
+  if (!subs.error) A.subs = subs.data.map(r => r.entry);
+  if (!sites.error) A.sites = sites.data.map(r => r.entry);
+  updateDatalists();
+  // A name typed before the lists arrived is filled in now.
+  const el = document.activeElement;
+  if (el && el.id === 'f_subName' && el.value.trim()) onSubInput(el.value);
+  if (el && el.id === 'f_siteName' && el.value.trim()) onSiteInput(el.value);
+}
+
+const nameKey = name => (name || '').trim().toLowerCase();
+
+// The first time staff sign in on a browser that saved Subcontractors, Sites
+// or Settings before they were shared, those are added to the shared lists.
+// Shared entries with the same name are kept, and shared Settings are only
+// filled in if nobody has saved any yet.
+async function importBrowserData() {
+  if (!db || localStorage.getItem('hvac_wo_shared_import')) return;
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem('hvac_wo_auto') || '{}'); } catch(e) {}
+  const rows = list => (list || []).filter(e => e && nameKey(e.name)).map(entry => ({ name_key: nameKey(entry.name), entry }));
+  const opts = { onConflict: 'name_key', ignoreDuplicates: true };
+  const results = [];
+  if (rows(old.subs).length)  results.push(await db.from('subcontractors').upsert(rows(old.subs), opts));
+  if (rows(old.sites).length) results.push(await db.from('sites').upsert(rows(old.sites), opts));
+  if (S.name || (S.staff || []).length) {
+    const { data, error } = await db.from('company_settings').select('settings').eq('id', 1).maybeSingle();
+    results.push({ error });
+    if (data && !Object.keys(data.settings || {}).length) {
+      results.push(await db.from('company_settings').update({ settings: sharedSettings(), updated_at: new Date().toISOString() }).eq('id', 1));
+    }
+  }
+  if (results.every(r => !r.error)) localStorage.setItem('hvac_wo_shared_import', 'done');
 }
 
 // The next Work Order Number, as the shared counter stands now.
@@ -941,7 +1014,6 @@ async function refreshCounter() {
 
 window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
-  loadAutoData();
   startSession();
   initDate();
   calcPricing();
@@ -956,21 +1028,13 @@ window.addEventListener('DOMContentLoaded', () => {
 // ═══════════════════════════════════════
 //  AUTOCOMPLETE
 // ═══════════════════════════════════════
-function loadAutoData() {
-  try {
-    const d = localStorage.getItem('hvac_wo_auto');
-    if (d) A = { ...A, ...JSON.parse(d) };
-  } catch(e) {}
-}
-function persistAutoData() {
-  try { localStorage.setItem('hvac_wo_auto', JSON.stringify(A)); } catch(e) {}
-}
 function updateDatalists() {
-  const pmNames = [...new Set([...(S.staff || []).map(m => m.name), ...A.pms])];
+  const pmNames = [...new Set((S.staff || []).map(m => m.name))];
+  const contacts = [...new Set(A.sites.map(s => s.contact).filter(Boolean))];
   document.getElementById('dl_pms').innerHTML      = pmNames.map(v=>`<option value="${h(v)}">`).join('');
   document.getElementById('dl_subs').innerHTML     = A.subs.map(s=>`<option value="${h(s.name)}">`).join('');
   document.getElementById('dl_sites').innerHTML    = A.sites.map(s=>`<option value="${h(s.name)}">`).join('');
-  document.getElementById('dl_contacts').innerHTML = A.contacts.map(v=>`<option value="${h(v)}">`).join('');
+  document.getElementById('dl_contacts').innerHTML = contacts.map(v=>`<option value="${h(v)}">`).join('');
 }
 function onSubInput(val) {
   const m = A.subs.find(s => s.name.toLowerCase() === val.toLowerCase());
@@ -1008,7 +1072,7 @@ function onSiteInput(val) {
     if (m.access)  document.getElementById('f_siteAccess').value  = m.access;
   }
 }
-function saveAutoEntry() {
+async function saveAutoEntry() {
   const subName  = document.getElementById('f_subName').value.trim();
   const subEmail = document.getElementById('f_subEmail').value.trim();
   const subState = document.getElementById('f_subState').value;
@@ -1016,13 +1080,12 @@ function saveAutoEntry() {
   const siteAddr = document.getElementById('f_siteAddr').value.trim();
   const siteContact = document.getElementById('f_siteContact').value.trim();
   const sitePhone   = document.getElementById('f_sitePhone').value.trim();
-  const pm = document.getElementById('f_pm').value.trim();
+  const now = new Date().toISOString();
+  const saves = [];
 
   if (subName) {
-    const idx = A.subs.findIndex(s => s.name.toLowerCase() === subName.toLowerCase());
     const entry = { name: subName, email: subEmail, state: subState };
-    if (idx >= 0) A.subs[idx] = entry; else A.subs.unshift(entry);
-    A.subs = A.subs.slice(0, 30);
+    saves.push(db.from('subcontractors').upsert({ name_key: nameKey(subName), entry, updated_at: now }));
   }
   if (siteName) {
     const idx = A.sites.findIndex(s => s.name.toLowerCase() === siteName.toLowerCase());
@@ -1039,15 +1102,13 @@ function saveAutoEntry() {
       if (at >= 0) equipment.splice(at, 1);
       equipment.unshift(unit);
     }
-    const entry = { name: siteName, address: siteAddr, contact: siteContact, phone: sitePhone, access, equipment: equipment.slice(0, 30) };
-    if (idx >= 0) A.sites[idx] = entry; else A.sites.unshift(entry);
-    A.sites = A.sites.slice(0, 30);
+    const entry = { name: siteName, address: siteAddr, contact: siteContact, phone: sitePhone, access, equipment };
+    saves.push(db.from('sites').upsert({ name_key: nameKey(siteName), entry, updated_at: now }));
   }
-  if (pm && !A.pms.includes(pm)) { A.pms.unshift(pm); A.pms = A.pms.slice(0, 15); }
-  if (siteContact && !A.contacts.includes(siteContact)) { A.contacts.unshift(siteContact); A.contacts = A.contacts.slice(0, 30); }
 
-  persistAutoData();
-  updateDatalists();
+  const results = await Promise.all(saves);
+  if (results.some(r => r.error)) toast("The Work Order was issued, but the Subcontractor and Site couldn't be saved for next time.");
+  await loadSharedLists();
 }
 
 // ═══════════════════════════════════════
@@ -1068,6 +1129,7 @@ function openHistory() {
   renderHistory();
   loadHistory();
   renderSavedSubs();
+  loadSharedLists().then(renderSavedSubs);
   document.getElementById('historyOverlay').classList.add('active');
 }
 function closeHistory() {
@@ -1126,10 +1188,12 @@ function renderSavedSubs() {
       </tr>`).join('')}
     </tbody></table>`;
 }
-function deleteSub(i) {
-  A.subs.splice(i, 1);
-  persistAutoData();
-  updateDatalists();
+async function deleteSub(i) {
+  const sub = A.subs[i];
+  if (!sub) return;
+  const { error } = await db.from('subcontractors').delete().eq('name_key', nameKey(sub.name));
+  if (error) { toast("Couldn't remove the Subcontractor. Check your internet connection."); return; }
+  await loadSharedLists();
   renderSavedSubs();
 }
 function reloadFromHistory(i) {
@@ -1182,8 +1246,10 @@ function initDate() {
 // ═══════════════════════════════════════
 //  SETTINGS
 // ═══════════════════════════════════════
-function openSettings() {
+async function openSettings() {
+  await loadSharedSettings();
   document.getElementById('s_startWOErr').style.display = 'none';
+  document.getElementById('settingsErr').style.display = 'none';
   document.getElementById('s_name').value     = S.name;
   document.getElementById('s_abn').value      = S.abn;
   document.getElementById('s_phone').value    = S.phone;
@@ -1251,6 +1317,15 @@ async function saveSettings() {
   const dh = parseInt(document.getElementById('s_delivHours').value);
   if (dh > 0) S.delivHours = dh;
   if (changingStart) S.startWO = ns;
+  const { error: saveError } = await db.from('company_settings')
+    .update({ settings: sharedSettings(), updated_at: new Date().toISOString() }).eq('id', 1);
+  if (saveError) {
+    await loadSharedSettings();
+    const err = document.getElementById('settingsErr');
+    err.textContent = "Couldn't save Settings. Check your internet connection and try again.";
+    err.style.display = 'block';
+    return;
+  }
   persist();
   refreshCounter();
   updateDatalists();
@@ -1592,14 +1667,15 @@ async function generateWO() {
   issuing = true;
   document.getElementById('generateBtn').disabled = true;
   try {
+    await Promise.all([loadSharedSettings(), loadSharedLists()]);
     const record = collectWorkOrder();
     const { data, error } = await db.rpc('issue_work_order', { p_record: record, p_correct: S.lastIssuedWO || null });
     if (error) throw error;
     record.woNum = data;
     S.lastIssuedWO = data;
     persist();
-    saveAutoEntry();
     showPreview(record, false);
+    saveAutoEntry();
     refreshCounter();
     loadHistory();
   } catch (e) {

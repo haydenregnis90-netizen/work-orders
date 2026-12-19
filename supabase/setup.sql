@@ -105,3 +105,52 @@ revoke all on function public.issue_work_order(jsonb, int)  from public, anon;
 revoke all on function public.set_starting_number(int)      from public, anon;
 grant execute on function public.issue_work_order(jsonb, int) to authenticated;
 grant execute on function public.set_starting_number(int)     to authenticated;
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Shared Subcontractors, Sites, staff list and company Settings (#14).
+-- Staff build these up as they issue Work Orders, and any signed-in staff
+-- member can change them.
+
+-- Saved Subcontractors, one per name (ignoring case). `entry` holds the name,
+-- email and state, as offered when a Work Order is filled in.
+create table if not exists public.subcontractors (
+  name_key   text primary key,
+  entry      jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- Saved Sites, one per name (ignoring case). `entry` holds the address,
+-- contact, phone, Site Access Details and remembered Equipment.
+create table if not exists public.sites (
+  name_key   text primary key,
+  entry      jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- Company Settings and the staff list: a single row.
+create table if not exists public.company_settings (
+  id         int primary key default 1 check (id = 1),
+  settings   jsonb not null default '{}',
+  updated_at timestamptz not null default now()
+);
+insert into public.company_settings (id) values (1) on conflict (id) do nothing;
+
+alter table public.subcontractors   enable row level security;
+alter table public.sites            enable row level security;
+alter table public.company_settings enable row level security;
+
+drop policy if exists "Staff manage Subcontractors" on public.subcontractors;
+create policy "Staff manage Subcontractors" on public.subcontractors
+  for all to authenticated using (true) with check (true);
+
+drop policy if exists "Staff manage Sites" on public.sites;
+create policy "Staff manage Sites" on public.sites
+  for all to authenticated using (true) with check (true);
+
+drop policy if exists "Staff manage Settings" on public.company_settings;
+create policy "Staff manage Settings" on public.company_settings
+  for all to authenticated using (true) with check (true);
+
+revoke all on public.subcontractors, public.sites, public.company_settings from anon, authenticated;
+grant select, insert, update, delete on public.subcontractors, public.sites to authenticated;
+grant select, update on public.company_settings to authenticated;
