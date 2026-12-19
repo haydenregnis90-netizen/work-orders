@@ -475,6 +475,7 @@ body.signed-out .signin-overlay { display: block; }
 
 <!-- ████ MAIN FORM ████ -->
 <main class="main-content">
+  <div id="importNotice" role="status" style="display:none; background:#e8f4ff; border:1.5px solid #93c5fd; border-radius:8px; padding:12px 18px; margin-bottom:16px; font-size:13px; color:#1e3a5f;"></div>
   <div id="setupBanner" style="background:#fef3c7; border:1.5px solid #fbbf24; border-radius:8px; padding:12px 18px; margin-bottom:16px; font-size:13px; color:#92400e; display:flex; justify-content:space-between; align-items:center;">
     <span>👋 <strong>First time?</strong> Open <strong>⚙ Settings</strong> to enter your company name, logo, and ABN before generating work orders.</span>
     <button onclick="this.parentElement.remove()" style="background:none; border:none; cursor:pointer; font-size:16px; color:#92400e; padding:0 4px;">✕</button>
@@ -700,8 +701,9 @@ body.signed-out .signin-overlay { display: block; }
     </div>
     <div class="settings-body">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <span style="font-size:13px;color:#6b7280;">The 50 most recent Work Orders, from everyone</span>
+        <span style="font-size:13px;color:#6b7280;">Every Work Order, newest first, from everyone</span>
       </div>
+      <input type="search" id="historySearch" aria-label="Search Work Orders" placeholder="Search by Work Order Number, Subcontractor or Site" oninput="onHistorySearch()" style="width:100%;margin-bottom:12px;">
       <div id="historyTableWrap" style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <thead>
@@ -719,6 +721,7 @@ body.signed-out .signin-overlay { display: block; }
           <tbody id="historyTbody"></tbody>
         </table>
         <div id="historyEmpty" style="text-align:center;padding:32px;color:#9ca3af;font-size:13px;display:none;">No work orders generated yet.</div>
+        <div style="text-align:center;margin-top:12px;"><button class="btn btn-secondary" id="historyMore" onclick="loadMoreHistory()" style="display:none;">Show more</button></div>
       </div>
 
       <div style="margin-top:24px;padding-top:16px;border-top:1px solid #e5e7eb;">
@@ -980,19 +983,39 @@ async function loadSharedLists() {
 
 const nameKey = name => (name || '').trim().toLowerCase();
 
-// The first time staff sign in on a browser that saved Subcontractors, Sites
-// or Settings before they were shared, those are added to the shared lists.
-// Shared entries with the same name are kept, and shared Settings are only
-// filled in if nobody has saved any yet.
+// The first time staff sign in on a browser that saved Work Orders,
+// Subcontractors, Sites or Settings before they were shared, those are added
+// to the database. Work Orders keep their numbers and the counter moves above
+// every number this browser used. Anything already shared is kept, shared
+// Settings are only filled in if nobody has saved any yet, and running it
+// again adds nothing twice.
 async function importBrowserData() {
-  if (!db || localStorage.getItem('hvac_wo_shared_import')) return;
-  let old = {};
-  try { old = JSON.parse(localStorage.getItem('hvac_wo_auto') || '{}'); } catch(e) {}
-  const rows = list => (list || []).filter(e => e && nameKey(e.name)).map(entry => ({ name_key: nameKey(entry.name), entry }));
+  if (!db || localStorage.getItem('hvac_wo_imported')) return;
+  const readJSON = (key, fallback) => {
+    try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch(e) { return fallback; }
+  };
+  const old = readJSON('hvac_wo_auto', {});
+  const oldHistory = readJSON('hvac_wo_history', []);
+  const rows = list => (Array.isArray(list) ? list : []).filter(e => e && nameKey(e.name)).map(entry => ({ name_key: nameKey(entry.name), entry }));
   const opts = { onConflict: 'name_key', ignoreDuplicates: true };
   const results = [];
   if (rows(old.subs).length)  results.push(await db.from('subcontractors').upsert(rows(old.subs), opts));
   if (rows(old.sites).length) results.push(await db.from('sites').upsert(rows(old.sites), opts));
+
+  // Before sharing, each browser kept its own counter.
+  const usedBefore = localStorage.getItem('hvac_wo_history') !== null || S.highestIssuedWO;
+  let imported = null;
+  if (usedBefore) {
+    const highestUsed = Math.max(
+      Number(S.highestIssuedWO) || 0,
+      Number(S.currentWO) > Number(S.startWO) ? Number(S.currentWO) - 1 : 0,
+    );
+    const records = Array.isArray(oldHistory) ? oldHistory : [];
+    const { data, error } = await db.rpc('import_work_orders', { p_records: records, p_highest_used: highestUsed });
+    results.push({ error });
+    if (!error) imported = data;
+  }
+
   if (S.name || (S.staff || []).length) {
     const { data, error } = await db.from('company_settings').select('settings').eq('id', 1).maybeSingle();
     results.push({ error });
@@ -1000,7 +1023,22 @@ async function importBrowserData() {
       results.push(await db.from('company_settings').update({ settings: sharedSettings(), updated_at: new Date().toISOString() }).eq('id', 1));
     }
   }
-  if (results.every(r => !r.error)) localStorage.setItem('hvac_wo_shared_import', 'done');
+  if (results.every(r => !r.error)) localStorage.setItem('hvac_wo_imported', 'done');
+  if (imported) showImportNotice(imported);
+}
+
+function showImportNotice({ added = 0, already = 0, clashes = [] }) {
+  const parts = [];
+  if (added) parts.push(`${added} Work Order${added === 1 ? ' was' : 's were'} brought across from this browser into the shared history.`);
+  if (already && !added) parts.push('The Work Orders saved in this browser were already in the shared history.');
+  if (clashes.length) {
+    const list = clashes.map(n => '#' + n).join(', ');
+    parts.push(`${list} ${clashes.length === 1 ? 'was' : 'were'} not brought across because another Work Order already uses ${clashes.length === 1 ? 'that number' : 'those numbers'}. Check these with the other staff member.`);
+  }
+  if (!parts.length) return;
+  const el = document.getElementById('importNotice');
+  el.textContent = parts.join(' ');
+  el.style.display = 'block';
 }
 
 // The next Work Order Number, as the shared counter stands now.
@@ -1115,17 +1153,55 @@ async function saveAutoEntry() {
 //  HISTORY
 // ═══════════════════════════════════════
 // History is the shared list of issued Work Orders in the database.
-async function loadHistory() {
+const HISTORY_PAGE = 50;
+let historyRequest = 0;
+let historyHasMore = false;
+
+// Loads Work Orders from the database, newest first, matching the search box.
+// With `more`, adds the next page to the ones already shown.
+async function loadHistory(more = false) {
   if (!db || !currentUser) return;
-  const { data, error } = await db.from('work_orders')
-    .select('number, record, issued_by_email')
+  const request = ++historyRequest;
+  const search = historySearchText();
+  let query = db.from('work_orders')
+    .select('number, record, issued_by_email, imported')
     .order('number', { ascending: false })
-    .limit(50);
-  if (error) return;
-  H = data.map(row => ({ ...row.record, woNum: row.number, issuedBy: row.issued_by_email }));
+    .range(more ? H.length : 0, (more ? H.length : 0) + HISTORY_PAGE - 1);
+  if (search) {
+    const like = `*${search}*`;
+    const terms = [`record->>subName.ilike.${like}`, `record->>siteName.ilike.${like}`];
+    if (/^\d{1,9}$/.test(search)) terms.unshift(`number.eq.${search}`);
+    query = query.or(terms.join(','));
+  }
+  const { data, error } = await query;
+  if (error || request !== historyRequest) return;
+  const rows = data.map(row => ({
+    ...row.record,
+    woNum: row.number,
+    issuedBy: row.imported ? `Imported by ${row.issued_by_email || 'staff'}` : row.issued_by_email,
+  }));
+  H = more ? [...H, ...rows] : rows;
+  historyHasMore = data.length === HISTORY_PAGE;
   if (document.getElementById('historyOverlay').classList.contains('active')) renderHistory();
 }
+
+// The search box's text, without characters the database search treats specially.
+function historySearchText() {
+  const box = document.getElementById('historySearch');
+  return (box ? box.value : '').replace(/[,()*"\\%:]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^#/, '');
+}
+
+let historySearchTimer = null;
+function onHistorySearch() {
+  clearTimeout(historySearchTimer);
+  historySearchTimer = setTimeout(() => loadHistory(), 250);
+}
+
+function loadMoreHistory() {
+  loadHistory(true);
+}
 function openHistory() {
+  document.getElementById('historySearch').value = '';
   renderHistory();
   loadHistory();
   renderSavedSubs();
@@ -1141,8 +1217,10 @@ function bgClickHistory(e) {
 function renderHistory() {
   const tbody = document.getElementById('historyTbody');
   const empty = document.getElementById('historyEmpty');
+  document.getElementById('historyMore').style.display = historyHasMore ? 'inline-block' : 'none';
   if (!H.length) {
     tbody.innerHTML = '';
+    empty.textContent = historySearchText() ? 'No Work Orders match your search.' : 'No work orders generated yet.';
     empty.style.display = 'block';
     return;
   }

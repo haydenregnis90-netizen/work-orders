@@ -154,3 +154,76 @@ create policy "Staff manage Settings" on public.company_settings
 revoke all on public.subcontractors, public.sites, public.company_settings from anon, authenticated;
 grant select, insert, update, delete on public.subcontractors, public.sites to authenticated;
 grant select, update on public.company_settings to authenticated;
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Importing a browser's Work Orders from before they were shared (#15).
+
+-- Work Orders brought across from a browser are marked as imported.
+alter table public.work_orders add column if not exists imported boolean not null default false;
+
+-- Adds a browser's earlier Work Orders under their own numbers and moves the
+-- counter above every number that browser used. Safe to run more than once:
+-- a Work Order already in the database is skipped. If a number is already
+-- used by a different Work Order, neither is changed and the number is
+-- returned in `clashes` for staff to sort out.
+create or replace function public.import_work_orders(p_records jsonb, p_highest_used int default 0)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r        jsonb;
+  n        int;
+  existing jsonb;
+  added    int := 0;
+  already  int := 0;
+  clashes  int[] := '{}';
+  top      int := greatest(coalesce(p_highest_used, 0), 0);
+  same     boolean;
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in to import Work Orders';
+  end if;
+
+  -- Hold the counter so nothing is issued part-way through the import.
+  perform 1 from work_order_counter where id = 1 for update;
+
+  for r in select value from jsonb_array_elements(coalesce(p_records, '[]'::jsonb)) loop
+    if jsonb_typeof(r) <> 'object' or coalesce(r ->> 'woNum', '') !~ '^[0-9]{1,9}$' then
+      continue;
+    end if;
+    n := (r ->> 'woNum')::int;
+    if n < 1 then
+      continue;
+    end if;
+    top := greatest(top, n);
+
+    select record into existing from work_orders where number = n;
+    if not found then
+      insert into work_orders (number, record, issued_by, issued_by_email, imported)
+      values (n, jsonb_set(r, '{woNum}', to_jsonb(n)), auth.uid(), auth.jwt() ->> 'email', true);
+      added := added + 1;
+    else
+      same := coalesce(existing ->> 'subName', '')  = coalesce(r ->> 'subName', '')
+          and coalesce(existing ->> 'siteName', '') = coalesce(r ->> 'siteName', '')
+          and coalesce(existing ->> 'date', '')     = coalesce(r ->> 'date', '');
+      if same then
+        already := already + 1;
+      else
+        clashes := clashes || n;
+      end if;
+    end if;
+  end loop;
+
+  update work_order_counter
+     set next_number = greatest(next_number, top + 1),
+         highest_issued = greatest(highest_issued, top)
+   where id = 1;
+
+  return jsonb_build_object('added', added, 'already', already, 'clashes', to_jsonb(clashes));
+end;
+$$;
+
+revoke all on function public.import_work_orders(jsonb, int) from public, anon;
+grant execute on function public.import_work_orders(jsonb, int) to authenticated;
