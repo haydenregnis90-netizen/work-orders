@@ -75,26 +75,3 @@ test('Load starts a new Work Order from a past one, under the next number', asyn
   await expect(await historyRow(page, 1001)).toHaveCount(1);
   await expect(await historyRow(page, 1002)).toHaveCount(1);
 });
-
-test('history entries saved before this change are labelled incomplete and still load', async ({ page }) => {
-  const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  await openApp(page);
-  await page.evaluate(() => {
-    localStorage.setItem('hvac_wo_v1', JSON.stringify({ startWO: 1000, currentWO: 1001 }));
-    localStorage.setItem('hvac_wo_history', JSON.stringify([{
-      woNum: 1000, date: '01/12/2026', subName: 'Old Air Co', subEmail: '', subState: 'NSW',
-      siteName: 'Old Site', siteAddr: '2 Old Rd', siteContact: '', sitePhone: '', pm: 'Hayden',
-      desc: 'Old job', labour: 100, materials: 50, total: '$165.00',
-    }]));
-  });
-  await page.reload();
-
-  const row = await historyRow(page, 1000);
-  await expect(row).toContainText('Incomplete record');
-  await expect(row.getByRole('button', { name: 'View' })).toHaveCount(0);
-  await row.getByRole('button', { name: 'Load' }).click();
-  await expect(page.locator('#f_siteName')).toHaveValue('Old Site');
-  await expect(page.locator('#woBadge')).toHaveText('WO #1001');
-  expect(errors).toEqual([]);
-});

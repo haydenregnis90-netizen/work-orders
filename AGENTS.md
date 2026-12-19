@@ -5,6 +5,8 @@ Tests drive `index.html` in a real browser with Playwright and check only what a
 - Install once: `npm install`
 - Run: `npm test`
 - Shared helpers for opening the app and filling in a Work Order live in `tests/app.js`. Each test starts with empty browser storage, and requests to other hosts are blocked.
+- Tests run against the separate **test** Supabase project in `tests/test-project.js`, never the real one in `config.js`. Each test signs up a throwaway staff login and empties the test database, so tests run one at a time.
+- `supabase/setup.sql` sets up a project; `supabase/test-only.sql` adds the reset function and must only ever be run on the test project.
 
 ## Agent skills
 

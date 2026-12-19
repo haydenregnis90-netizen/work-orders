@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Work Order Generator</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: 'Segoe UI', Arial, sans-serif; background: #eef1f6; color: #333; }
@@ -121,6 +123,16 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
 /* ── CHECKBOXES ── */
 .preview-overlay.reprint .issue-only { display: none; }
+body:not(.signed-in) .header-btns, body:not(.signed-in) .main-content { display: none; }
+.signin-overlay { display: none; padding: 60px 16px; }
+body.signed-out .signin-overlay { display: block; }
+.signin-panel { max-width: 380px; margin: 0 auto; background: white; border-radius: 10px; padding: 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+.signin-panel h2 { font-size: 18px; color: #1a3a5c; margin-bottom: 18px; }
+.signin-panel label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 12px; }
+.signin-panel input { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 14px; font-family: inherit; }
+.signin-panel button { width: 100%; margin-top: 6px; }
+.form-error { display: none; margin: 8px 0; font-size: 13px; color: #dc2626; }
+.signed-in-as { font-size: 12px; opacity: 0.85; margin-right: 6px; }
 .staff-row input { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; }
 .staff-row input:focus { outline: none; border-color: #1a3a5c; }
 .wo-section { margin: 8px 0 10px; }
@@ -294,10 +306,23 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 <header class="app-header">
   <h1>⚡ Work Order Generator</h1>
   <div class="header-btns">
+    <span class="signed-in-as" id="signedInAs"></span>
     <button class="btn btn-outline" onclick="openHistory()">📋 History</button>
     <button class="btn btn-outline" onclick="openSettings()">⚙ Settings</button>
+    <button class="btn btn-outline" onclick="signOut()">Sign out</button>
   </div>
 </header>
+
+<!-- ████ SIGN IN ████ -->
+<div class="signin-overlay" id="signInOverlay">
+  <form class="signin-panel" onsubmit="signIn(event)">
+    <h2>Sign in to issue Work Orders</h2>
+    <label>Email<input type="email" id="si_email" autocomplete="username" required></label>
+    <label>Password<input type="password" id="si_password" autocomplete="current-password" required></label>
+    <div class="form-error" id="signInErr" role="alert"></div>
+    <button type="submit" class="btn btn-success">Sign in</button>
+  </form>
+</div>
 
 <!-- ████ SETTINGS ████ -->
 <div class="settings-overlay" id="settingsOverlay" onclick="bgClickSettings(event)">
@@ -636,9 +661,10 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 
     </div><!-- /form-body -->
 
+    <div class="form-error" id="issueErr" role="alert"></div>
     <div class="generate-bar">
       <button class="btn btn-secondary btn-lg" onclick="clearForm()">↺ Clear</button>
-      <button class="btn btn-success btn-lg" onclick="generateWO()">📄 Generate Work Order</button>
+      <button class="btn btn-success btn-lg" id="generateBtn" onclick="generateWO()">📄 Generate Work Order</button>
     </div>
   </div>
 </main>
@@ -673,8 +699,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
     </div>
     <div class="settings-body">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <span style="font-size:13px;color:#6b7280;">Last 50 generated work orders</span>
-        <button class="btn btn-danger" onclick="clearHistory()" style="font-size:12px;padding:5px 12px;">🗑 Clear History</button>
+        <span style="font-size:13px;color:#6b7280;">The 50 most recent Work Orders, from everyone</span>
       </div>
       <div id="historyTableWrap" style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -685,6 +710,7 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">Subcontractor</th>
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">Site</th>
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">P.M.</th>
+              <th style="padding:8px 10px;text-align:left;color:#1a3a5c;">Issued by</th>
               <th style="padding:8px 10px;text-align:right;color:#1a3a5c;">Total</th>
               <th style="padding:8px 10px;text-align:center;color:#1a3a5c;"></th>
             </tr>
@@ -828,10 +854,95 @@ let H = [];
 // ═══════════════════════════════════════
 //  BOOT
 // ═══════════════════════════════════════
+// ═══════════════════════════════════════
+//  SHARED DATABASE AND SIGN-IN (docs/adr/0001)
+// ═══════════════════════════════════════
+const db = (window.supabase && window.WO_CONFIG)
+  ? window.supabase.createClient(window.WO_CONFIG.supabaseUrl, window.WO_CONFIG.supabaseKey)
+  : null;
+let currentUser = null;
+
+function showSignIn(message) {
+  currentUser = null;
+  document.body.classList.remove('signed-in');
+  document.body.classList.add('signed-out');
+  const err = document.getElementById('signInErr');
+  err.textContent = message || '';
+  err.style.display = message ? 'block' : 'none';
+}
+
+async function startSession() {
+  if (!db) {
+    showSignIn("The app couldn't load. Check your internet connection and reload the page.");
+    return;
+  }
+  const { data } = await db.auth.getSession();
+  if (data.session) onSignedIn(data.session.user);
+  else showSignIn();
+}
+
+async function signIn(e) {
+  e.preventDefault();
+  if (!db) return startSession();
+  const { data, error } = await db.auth.signInWithPassword({
+    email: document.getElementById('si_email').value.trim(),
+    password: document.getElementById('si_password').value,
+  });
+  if (error) {
+    showSignIn(/fetch|network/i.test(error.message)
+      ? "Couldn't reach the Work Orders database. Check your internet connection."
+      : 'That email and password do not match a staff login.');
+    return;
+  }
+  document.getElementById('si_password').value = '';
+  onSignedIn(data.user);
+}
+
+async function signOut() {
+  if (db) await db.auth.signOut();
+  H = [];
+  S.lastIssuedWO = null;
+  persist();
+  showSignIn();
+}
+
+// The signed-in staff member's name, from the staff list by email.
+function signedInName() {
+  if (!currentUser) return '';
+  const email = (currentUser.email || '').toLowerCase();
+  const member = (S.staff || []).find(m => (m.email || '').toLowerCase() === email);
+  return member ? member.name : currentUser.email;
+}
+
+// The Project Manager defaults to whoever is signed in, and stays editable.
+function defaultProjectManager() {
+  const pm = document.getElementById('f_pm');
+  if (!pm.value.trim()) pm.value = signedInName();
+}
+
+function onSignedIn(user) {
+  currentUser = user;
+  document.body.classList.remove('signed-out');
+  document.body.classList.add('signed-in');
+  document.getElementById('signedInAs').textContent = `Signed in as ${signedInName()}`;
+  defaultProjectManager();
+  refreshCounter();
+  loadHistory();
+}
+
+// The next Work Order Number, as the shared counter stands now.
+async function refreshCounter() {
+  if (!db || !currentUser) return;
+  const { data, error } = await db.from('work_order_counter').select('next_number').eq('id', 1).maybeSingle();
+  if (error || !data) return;
+  S.currentWO = data.next_number;
+  updateBadge();
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
   loadAutoData();
-  loadHistory();
+  startSession();
   initDate();
   calcPricing();
   updateBadge();
@@ -942,30 +1053,20 @@ function saveAutoEntry() {
 // ═══════════════════════════════════════
 //  HISTORY
 // ═══════════════════════════════════════
-function loadHistory() {
-  try {
-    const d = localStorage.getItem('hvac_wo_history');
-    if (d) H = JSON.parse(d);
-  } catch(e) {}
-}
-function persistHistory() {
-  try { localStorage.setItem('hvac_wo_history', JSON.stringify(H)); } catch(e) {}
-}
-// Generating issues the Work Order and uses its number. Generating again before
-// moving to the next number corrects that same Work Order instead of adding a
-// second history entry with the same number.
-function saveHistoryEntry(data) {
-  const correcting = S.lastIssuedWO === data.woNum && H.length && H[0].woNum === data.woNum;
-  if (correcting) H[0] = data;
-  else H.unshift(data);
-  H = H.slice(0, 50);
-  S.lastIssuedWO = data.woNum;
-  S.highestIssuedWO = Math.max(S.highestIssuedWO || 0, data.woNum);
-  persist();
-  persistHistory();
+// History is the shared list of issued Work Orders in the database.
+async function loadHistory() {
+  if (!db || !currentUser) return;
+  const { data, error } = await db.from('work_orders')
+    .select('number, record, issued_by_email')
+    .order('number', { ascending: false })
+    .limit(50);
+  if (error) return;
+  H = data.map(row => ({ ...row.record, woNum: row.number, issuedBy: row.issued_by_email }));
+  if (document.getElementById('historyOverlay').classList.contains('active')) renderHistory();
 }
 function openHistory() {
   renderHistory();
+  loadHistory();
   renderSavedSubs();
   document.getElementById('historyOverlay').classList.add('active');
 }
@@ -991,7 +1092,8 @@ function renderHistory() {
       <td style="padding:8px 10px;">${h(r.subName)}</td>
       <td style="padding:8px 10px;">${h(r.siteName)}</td>
       <td style="padding:8px 10px;">${h(r.pm)}</td>
-      <td style="padding:8px 10px;text-align:right;font-weight:600;">${r.total}</td>
+      <td style="padding:8px 10px;color:#6b7280;">${h(r.issuedBy)}</td>
+      <td style="padding:8px 10px;text-align:right;font-weight:600;">${h(r.total)}</td>
       <td style="padding:8px 10px;text-align:center;white-space:nowrap;">
         ${isCompleteRecord(r)
           ? `<button onclick="viewFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#1a3a5c;border:none;border-radius:4px;cursor:pointer;color:white;font-weight:600;">View</button>`
@@ -1030,22 +1132,13 @@ function deleteSub(i) {
   updateDatalists();
   renderSavedSubs();
 }
-function clearHistory() {
-  if (!confirm('Clear all work order history? This cannot be undone.')) return;
-  H = [];
-  persistHistory();
-  renderHistory();
-}
 function reloadFromHistory(i) {
   const r = H[i];
   closeHistory();
-  // Loading starts a new Work Order: if the current number has already been
-  // issued, move to the next one so the past Work Order isn't overwritten.
-  if (S.lastIssuedWO === S.currentWO) {
-    S.currentWO++;
-    persist();
-    updateBadge();
-  }
+  // Loading starts a new Work Order, so the past one is never overwritten.
+  S.lastIssuedWO = null;
+  persist();
+  refreshCounter();
   const set = (id, val) => { document.getElementById(id).value = val; };
   set('f_subName', r.subName || '');
   set('f_subEmail', r.subEmail || '');
@@ -1077,7 +1170,7 @@ function reloadFromHistory(i) {
   }
   initDate();
   calcPricing();
-  toast(`Loaded from history — this will be Work Order #${S.currentWO}`);
+  toast('Loaded from history — generating issues a new Work Order');
 }
 
 function initDate() {
@@ -1123,27 +1216,18 @@ function closeSettings() {
 function bgClickSettings(e) {
   if (e.target === document.getElementById('settingsOverlay')) closeSettings();
 }
-// The highest Work Order Number ever issued. A number is never reused, so the
-// starting number can only be set above it. Kept separately from history so
-// it survives Clear History; data saved before it existed falls back to the
-// numbers in history and how far the counter has moved.
-function highestUsedWO() {
-  return Math.max(
-    S.highestIssuedWO || 0,
-    S.lastIssuedWO || 0,
-    ...H.map(r => Number(r.woNum) || 0),
-    S.currentWO > S.startWO ? S.currentWO - 1 : 0
-  );
-}
-
-function saveSettings() {
+async function saveSettings() {
   const startErr = document.getElementById('s_startWOErr');
   const ns  = parseInt(document.getElementById('s_startWO').value);
   const changingStart = !isNaN(ns) && ns > 0 && ns !== S.startWO;
-  if (changingStart && ns <= highestUsedWO()) {
-    startErr.textContent = `Starting number must be above ${highestUsedWO()}, the highest Work Order Number already used. Nothing was saved.`;
-    startErr.style.display = 'block';
-    return;
+  if (changingStart) {
+    // The database refuses a number at or below the highest already issued.
+    const { error } = await db.rpc('set_starting_number', { p_number: ns });
+    if (error) {
+      startErr.textContent = `${error.message} Nothing was saved.`;
+      startErr.style.display = 'block';
+      return;
+    }
   }
   startErr.style.display = 'none';
   S.name    = document.getElementById('s_name').value.trim();
@@ -1166,12 +1250,9 @@ function saveSettings() {
   }
   const dh = parseInt(document.getElementById('s_delivHours').value);
   if (dh > 0) S.delivHours = dh;
-  if (changingStart) {
-    S.startWO = ns;
-    S.currentWO = ns;
-  }
+  if (changingStart) S.startWO = ns;
   persist();
-  updateBadge();
+  refreshCounter();
   updateDatalists();
   closeSettings();
   const b = document.getElementById('setupBanner');
@@ -1245,6 +1326,7 @@ function resetFields() {
   document.getElementById('cb_quote').checked  = false;
   document.getElementById('customCallGroup').style.display = 'none';
   refreshEquipSaved('');
+  defaultProjectManager();
   initDate();
   calcPricing();
 }
@@ -1340,7 +1422,7 @@ function collectWorkOrder() {
     pm: v('f_pm'),
     pmPhone: (staffByName(v('f_pm')) || {}).phone || '',
     pmEmail: (staffByName(v('f_pm')) || {}).email || '',
-    invoiceLine: invoiceInstruction(S.currentWO, v('f_siteName')),
+    invoiceLine: invoiceInstruction('{number}', v('f_siteName')),
     subName: v('f_subName'), subEmail: v('f_subEmail').trim(), subState: v('f_subState'),
     siteName: v('f_siteName'), siteAddr: v('f_siteAddr'),
     siteContact: v('f_siteContact'), sitePhone: v('f_sitePhone'),
@@ -1468,7 +1550,7 @@ function renderWorkOrder(r) {
     <div class="wo-callout">${h(r.callType)}</div>
     ${workSections(r)}
     <ul class="wo-bullets">${bullets}</ul>
-    ${r.invoiceLine ? `<div class="wo-invoicing"><b>Invoicing:</b> ${h(r.invoiceLine)}</div>` : ''}
+    ${r.invoiceLine ? `<div class="wo-invoicing"><b>Invoicing:</b> ${h(r.invoiceLine.split('{number}').join(r.woNum))}</div>` : ''}
 
     <div class="wo-terms-wrap">
       <div class="wo-terms-title">${h(co.name || 'Company')} Payment Terms &amp; Conditions</div>
@@ -1499,12 +1581,37 @@ function showPreview(record, reprint) {
   window.scrollTo(0, 0);
 }
 
-function generateWO() {
-  if (!validateForm()) return;
-  const record = collectWorkOrder();
-  saveAutoEntry();
-  saveHistoryEntry(record);
-  showPreview(record, false);
+// Generating issues the Work Order in the shared database, which hands out
+// its number. Generating again before starting a new Work Order corrects the
+// one just issued (S.lastIssuedWO) instead of using another number.
+let issuing = false;
+async function generateWO() {
+  if (!validateForm() || issuing) return;
+  const err = document.getElementById('issueErr');
+  err.style.display = 'none';
+  issuing = true;
+  document.getElementById('generateBtn').disabled = true;
+  try {
+    const record = collectWorkOrder();
+    const { data, error } = await db.rpc('issue_work_order', { p_record: record, p_correct: S.lastIssuedWO || null });
+    if (error) throw error;
+    record.woNum = data;
+    S.lastIssuedWO = data;
+    persist();
+    saveAutoEntry();
+    showPreview(record, false);
+    refreshCounter();
+    loadHistory();
+  } catch (e) {
+    err.textContent = navigator.onLine === false || /fetch|network/i.test(e.message || '')
+      ? "Couldn't reach the Work Orders database. Check your internet connection and try again. Nothing was issued."
+      : `The Work Order wasn't issued: ${e.message}`;
+    err.style.display = 'block';
+    err.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } finally {
+    issuing = false;
+    document.getElementById('generateBtn').disabled = false;
+  }
 }
 
 function isCompleteRecord(r) {
@@ -1535,19 +1642,19 @@ function closePreview() {
   document.getElementById('previewOverlay').classList.remove('active');
 }
 function newWO() {
-  S.currentWO++;
+  S.lastIssuedWO = null;
   persist();
-  updateBadge();
   closePreview();
   resetFields();
-  toast(`Ready — Work Order #${S.currentWO}`);
+  refreshCounter();
+  toast('Ready for a new Work Order');
 }
 function useAsTemplate() {
-  // Keep all form values, just increment the WO number and close preview
-  S.currentWO++;
+  // Keep the Subcontractor, Site and Project Manager for a new Work Order
+  S.lastIssuedWO = null;
   persist();
-  updateBadge();
   closePreview();
+  refreshCounter();
   // Reset only pricing and date, keep subcontractor/site/PM
   document.getElementById('f_labour').value    = '0';
   document.getElementById('f_materials').value = '0';
@@ -1562,7 +1669,7 @@ function useAsTemplate() {
   document.getElementById('cb_quote').checked  = false;
   initDate();
   calcPricing();
-  toast(`Template loaded — WO #${S.currentWO} ready. Site & subcontractor kept.`);
+  toast('Template loaded — Site and Subcontractor kept for a new Work Order.');
 }
 
 // ═══════════════════════════════════════
@@ -1626,7 +1733,7 @@ Regards,
 ${sigLines}`;
 
   document.getElementById('em_to').value      = subEmail;
-  document.getElementById('em_subject').value = `Work Order #${S.currentWO} – ${siteName}`;
+  document.getElementById('em_subject').value = `Work Order #${previewRecord ? previewRecord.woNum : S.currentWO} – ${siteName}`;
   document.getElementById('emailBodyTA').value = body;
 
   document.getElementById('emailOverlay').classList.add('active');
