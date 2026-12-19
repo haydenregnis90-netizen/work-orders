@@ -1,15 +1,11 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, fillWorkOrder, generate, openHistory } = require('./app');
+const { openApp, fillWorkOrder, generate, openHistory, saveSettings } = require('./app');
 
 const workOrder = page => page.locator('#wo-document');
 
 async function openSettings(page) {
   await page.getByRole('button', { name: 'Settings' }).click();
   return page.locator('#settingsOverlay');
-}
-
-async function saveSettings(page) {
-  await page.getByRole('button', { name: 'Save Settings' }).click();
 }
 
 async function addStaff(page, { name, phone, email }) {
