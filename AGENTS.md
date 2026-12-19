@@ -8,6 +8,7 @@ Tests drive `index.html` in a real browser with Playwright and check only what a
 - The app is served from `http://localhost:4173` by `tests/serve.js`, which Playwright starts. Don't open it as a `file://` page: Chromium sometimes gives a reloaded `file://` page empty storage, which signs the test out.
 - Tests run against the separate **test** Supabase project in `tests/test-project.js`, never the real one in `config.js`. Each test signs up a throwaway staff login and empties the test database, so tests run one at a time.
 - `supabase/setup.sql` sets up a project and is safe to re-run after it changes (run it on both projects); `supabase/test-only.sql` adds the reset function and must only ever be run on the test project.
+- If tests fail because the test project is missing a table or function, check in its SQL Editor (https://supabase.com/dashboard/project/sovlytclydzzrjkokrha/sql/new) with `select to_regclass('public.<table>');`. `NULL` means the script didn't run there; re-run it from that link.
 
 ## Agent skills
 

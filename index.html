@@ -126,6 +126,16 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 body:not(.signed-in) .header-btns, body:not(.signed-in) .main-content { display: none; }
 .signin-overlay { display: none; padding: 60px 16px; }
 body.signed-out .signin-overlay { display: block; }
+body.link-view .signin-overlay, body.link-view .header-btns, body.link-view .main-content { display: none !important; }
+body.link-view .preview-toolbar .link-hide { display: none; }
+.link-message { max-width: 520px; width: calc(100% - 32px); box-sizing: border-box; margin: 80px auto; background: white; border-radius: 10px; padding: 28px 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; }
+.attach-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.attach-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid #e5e7eb; border-radius: 6px; margin-bottom: 6px; font-size: 13px; }
+.attach-list .attach-name { flex: 1; overflow-wrap: anywhere; }
+.attach-list .attach-size { color: #9ca3af; font-size: 12px; white-space: nowrap; }
+.wo-attach-open { background: none; border: none; padding: 0; font: inherit; color: #1a4fa0; text-decoration: underline; cursor: pointer; text-align: left; }
+.link-message h2 { color: #1a3a5c; font-size: 20px; margin-bottom: 10px; }
+.link-message p { color: #4b5563; font-size: 14px; }
 .signin-panel { max-width: 380px; margin: 0 auto; background: white; border-radius: 10px; padding: 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
 .signin-panel h2 { font-size: 18px; color: #1a3a5c; margin-bottom: 18px; }
 .signin-panel label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 12px; }
@@ -299,6 +309,10 @@ body.signed-out .signin-overlay { display: block; }
   .form-grid, .pricing-grid { grid-template-columns: 1fr; }
   .form-group.full { grid-column: 1; }
   #wo-document { width: 100%; padding: 16px; font-size: 8pt; }
+  .wo-doc-wrap { padding: 12px 8px 32px; }
+  .wo-info td { font-size: 8pt; padding: 3px 4px; }
+  .wo-info td:not(.lbl) { overflow-wrap: anywhere; }
+  .wo-info .lbl { white-space: normal; width: auto; }
 }
 </style>
 </head>
@@ -316,6 +330,10 @@ body.signed-out .signin-overlay { display: block; }
 </header>
 
 <!-- ████ SIGN IN ████ -->
+<div class="link-message" id="linkMessage" role="alert" style="display:none;">
+  <h2 id="linkMessageTitle"></h2>
+  <p id="linkMessageText"></p>
+</div>
 <div class="signin-overlay" id="signInOverlay">
   <form class="signin-panel" onsubmit="signIn(event)">
     <h2>Sign in to issue Work Orders</h2>
@@ -361,6 +379,11 @@ body.signed-out .signin-overlay { display: block; }
           <div class="form-group">
             <label>Service CC Email</label>
             <input type="email" id="s_email2" placeholder="service@yourcompany.com.au">
+          </div>
+          <div class="form-group full">
+            <label for="s_publicUrl">Web Address of This App <span style="font-weight:400;color:#9ca3af;">(used for the Work Order link)</span></label>
+            <input type="url" id="s_publicUrl" placeholder="Leave blank to use the address this app is opened from">
+            <div id="s_publicUrlErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
           </div>
           <div class="form-group full">
             <label>Invoicing Instruction</label>
@@ -634,6 +657,14 @@ body.signed-out .signin-overlay { display: block; }
         </div>
 
         <div style="margin-top:12px;">
+          <label for="f_attachFiles" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Attachments</label>
+          <div style="font-size:13px; color:#374151; margin-bottom:8px;">The Client's photos, earlier reports or floor plans. The Subcontractor opens them from the Work Order's link. Up to 10 MB each; large photos are shrunk.</div>
+          <input type="file" id="f_attachFiles" multiple onchange="addAttachments(this.files); this.value = '';">
+          <ul class="attach-list" id="attachList" aria-label="Attached files"></ul>
+          <div id="attachErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
+        </div>
+
+        <div style="margin-top:12px;">
           <label style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:#6b7280; display:block; margin-bottom:8px;">Deliverables</label>
           <div style="font-size:13px; color:#374151;">Always required: before-and-after photos and a job report.</div>
           <div class="checkbox-group">
@@ -676,7 +707,7 @@ body.signed-out .signin-overlay { display: block; }
 <!-- ████ PREVIEW OVERLAY ████ -->
 <div class="preview-overlay" id="previewOverlay">
   <div class="preview-toolbar">
-    <button class="btn btn-secondary" onclick="closePreview()">← Back to Edit</button>
+    <button class="btn btn-secondary link-hide" onclick="closePreview()">← Back to Edit</button>
     <button class="btn btn-primary" onclick="downloadPDF()">⬇ Download PDF</button>
     <button class="btn" style="background:#555;color:white;" onclick="window.print()">🖨 Print</button>
     <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
@@ -1054,7 +1085,9 @@ async function refreshCounter() {
 
 window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
-  startSession();
+  const token = linkTokenInAddress();
+  if (token !== null) openLinkPage(token.trim().toLowerCase());
+  else startSession();
   initDate();
   calcPricing();
   updateBadge();
@@ -1166,7 +1199,7 @@ async function loadHistory(more = false) {
   const request = ++historyRequest;
   const search = historySearchText();
   let query = db.from('work_orders')
-    .select('number, record, issued_by_email, imported')
+    .select('number, record, issued_by_email, imported, link_token, link_revoked')
     .order('number', { ascending: false })
     .range(more ? H.length : 0, (more ? H.length : 0) + HISTORY_PAGE - 1);
   if (search) {
@@ -1181,6 +1214,8 @@ async function loadHistory(more = false) {
     ...row.record,
     woNum: row.number,
     issuedBy: row.imported ? `Imported by ${row.issued_by_email || 'staff'}` : row.issued_by_email,
+    linkToken: row.link_token,
+    linkRevoked: row.link_revoked,
   }));
   H = more ? [...H, ...rows] : rows;
   historyHasMore = data.length === HISTORY_PAGE;
@@ -1241,6 +1276,9 @@ function renderHistory() {
           ? `<button onclick="viewFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#1a3a5c;border:none;border-radius:4px;cursor:pointer;color:white;font-weight:600;">View</button>`
           : `<span style="font-size:11px;color:#9ca3af;">Incomplete record</span>`}
         <button onclick="reloadFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Load</button>
+        ${r.linkRevoked
+          ? `<div style="margin-top:4px;font-size:11px;color:#b91c1c;">Link revoked <button onclick="setLinkRevoked(${i}, false)" style="font-size:11px;padding:2px 6px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Restore link</button></div>`
+          : `<div style="margin-top:4px;"><button onclick="setLinkRevoked(${i}, true)" style="font-size:11px;padding:2px 6px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Revoke link</button></div>`}
       </td>
     </tr>`).join('');
 }
@@ -1301,6 +1339,7 @@ function reloadFromHistory(i) {
   set('f_equipModel', r.equipModel || '');
   set('f_equipLocation', r.equipLocation || '');
   refreshEquipSaved(r.siteName);
+  setAttachments(r.attachments);
   set('f_labour', r.labour || 0);
   set('f_materials', r.materials || 0);
   if (isCompleteRecord(r)) {
@@ -1348,6 +1387,8 @@ async function openSettings() {
   document.getElementById('s_attendUrgentHours').value = positiveOr(S.attendUrgentHours, 24);
   document.getElementById('s_attendNormalDays').value = positiveOr(S.attendNormalDays, 5);
   document.getElementById('s_invoiceText').value = S.invoiceText || DEFAULT_INVOICE_TEXT;
+  document.getElementById('s_publicUrl').value = S.publicUrl || '';
+  document.getElementById('s_publicUrlErr').style.display = 'none';
   document.getElementById('staffList').innerHTML = (S.staff || []).map(staffRowHTML).join('');
   if (S.logo) {
     document.getElementById('logoPreview').innerHTML =
@@ -1363,6 +1404,14 @@ function bgClickSettings(e) {
   if (e.target === document.getElementById('settingsOverlay')) closeSettings();
 }
 async function saveSettings() {
+  const publicUrl = document.getElementById('s_publicUrl').value.trim();
+  const urlErr = document.getElementById('s_publicUrlErr');
+  if (publicUrl && !/^https?:\/\/[^\s/?#]+[^\s?#]*$/i.test(publicUrl)) {
+    urlErr.textContent = 'Enter a web address starting with https://, or leave it blank.';
+    urlErr.style.display = 'block';
+    return;
+  }
+  urlErr.style.display = 'none';
   const startErr = document.getElementById('s_startWOErr');
   const ns  = parseInt(document.getElementById('s_startWO').value);
   const changingStart = !isNaN(ns) && ns > 0 && ns !== S.startWO;
@@ -1388,6 +1437,7 @@ async function saveSettings() {
   S.sigPhone = document.getElementById('s_sigPhone').value.trim();
   S.sigEmail = document.getElementById('s_sigEmail').value.trim();
   S.staff = readStaffRows();
+  S.publicUrl = publicUrl;
   const it = document.getElementById('s_invoiceText').value.trim();
   S.invoiceText = it === DEFAULT_INVOICE_TEXT ? '' : it;
   for (const key of ['attendEmergencyHours', 'attendUrgentHours', 'attendNormalDays']) {
@@ -1481,9 +1531,168 @@ function resetFields() {
   document.getElementById('cb_quote').checked  = false;
   document.getElementById('customCallGroup').style.display = 'none';
   refreshEquipSaved('');
+  clearAttachments();
   defaultProjectManager();
   initDate();
   calcPricing();
+}
+
+// ═══════════════════════════════════════
+//  ATTACHMENTS (docs/adr/0003)
+// ═══════════════════════════════════════
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+// Files on the Work Order being written. `fresh` ones were uploaded for it and
+// aren't on any Issued Work Order yet, so removing one deletes the file.
+let attachments = [];
+let attachmentKey = 0;
+
+function fmtSize(bytes) {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function renderAttachList() {
+  document.getElementById('attachList').innerHTML = attachments.map(a => `
+    <li>
+      <span class="attach-name">${h(a.name)}</span>
+      <span class="attach-size">${a.uploading ? 'Uploading…' : fmtSize(a.size)}</span>
+      ${a.uploading ? '' : `<button type="button" onclick="removeAttachment(${a.key})" aria-label="Remove ${h(a.name)}" style="font-size:11px;padding:3px 8px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Remove</button>`}
+    </li>`).join('');
+}
+
+function showAttachErr(message) {
+  const err = document.getElementById('attachErr');
+  err.textContent = message;
+  err.style.display = message ? 'block' : 'none';
+}
+
+function readAsBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+// Photos over 1.5 MB are shrunk to at most 2000 pixels across, as JPEG.
+async function shrinkPhoto(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size <= 1.5 * 1024 * 1024 || !window.createImageBitmap) return file;
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) {
+    return file;
+  }
+}
+
+async function addAttachments(fileList) {
+  showAttachErr('');
+  const problems = [];
+  await Promise.all([...fileList].map(async original => {
+    const entry = { key: ++attachmentKey, name: original.name, size: original.size, uploading: true };
+    attachments.push(entry);
+    renderAttachList();
+    try {
+      const file = await shrinkPhoto(original);
+      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`${original.name} is ${fmtSize(file.size)}; files can be up to 10 MB.`);
+      const data = await readAsBase64(file);
+      const { data: row, error } = await db.from('attachments')
+        .insert({ name: file.name.slice(0, 200), content_type: file.type || 'application/octet-stream', size: file.size, data })
+        .select('id').single();
+      if (error) throw new Error(/fetch|network/i.test(error.message || '')
+        ? `${original.name} couldn't be uploaded. Check your internet connection and try again.`
+        : `${original.name} couldn't be uploaded: ${error.message}`);
+      Object.assign(entry, { id: row.id, name: file.name.slice(0, 200), type: file.type || 'application/octet-stream', size: file.size, uploading: false, fresh: true });
+    } catch (e) {
+      attachments = attachments.filter(a => a !== entry);
+      problems.push(e.message);
+    }
+    renderAttachList();
+  }));
+  if (problems.length) showAttachErr(problems.join(' '));
+}
+
+async function removeAttachment(key) {
+  const entry = attachments.find(a => a.key === key);
+  if (!entry || entry.uploading) return;
+  attachments = attachments.filter(a => a !== entry);
+  renderAttachList();
+  if (entry.fresh && db) await db.from('attachments').delete().eq('id', entry.id);
+}
+
+// Starts the list again; files uploaded for an unissued Work Order are deleted.
+function clearAttachments() {
+  const unused = attachments.filter(a => a.fresh && a.id).map(a => a.id);
+  attachments = [];
+  showAttachErr('');
+  renderAttachList();
+  if (unused.length && db) db.from('attachments').delete().in('id', unused);
+}
+
+// Loads an Issued Work Order's attachments, which stay with that Work Order.
+function setAttachments(list) {
+  clearAttachments();
+  attachments = (list || []).filter(a => a && a.id).map(a => ({ ...a, key: ++attachmentKey, fresh: false }));
+  renderAttachList();
+}
+
+function attachmentsForRecord() {
+  return attachments.filter(a => a.id && !a.uploading).map(({ id, name, type, size }) => ({ id, name, type, size }));
+}
+
+// The attachments as listed on the Work Order. On the link page each one opens.
+function attachmentsSection(r) {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const list = (r.attachments || []).filter(a => a && UUID.test(String(a.id)));
+  if (!list.length) return '';
+  const onLinkPage = document.body.classList.contains('link-view');
+  const items = list.map(a => `<li>${onLinkPage
+    ? `<button type="button" class="wo-attach-open" onclick="openLinkAttachment('${h(a.id)}')">${h(a.name)}</button>`
+    : h(a.name)} <span style="color:#6b7280;">(${fmtSize(a.size || 0)})</span></li>`).join('');
+  return `<div class="wo-section"><div class="wo-section-head">Attachments</div><div class="wo-section-body">
+    ${onLinkPage ? '' : '<div>Open these from the link to this Work Order in the email.</div>'}
+    <ul style="margin:4px 0 0 18px;">${items}</ul>
+    <div id="linkAttachErr" role="alert" style="display:none;color:#b91c1c;margin-top:4px;"></div></div></div>`;
+}
+
+// Types the browser can show safely; anything else is downloaded, so a file
+// can never run as a web page from this app's address.
+const VIEWABLE_TYPES = /^(image\/(png|jpeg|gif|webp|bmp)|application\/pdf|text\/plain|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+)$/;
+
+async function openLinkAttachment(id) {
+  const err = document.getElementById('linkAttachErr');
+  if (err) err.style.display = 'none';
+  const win = window.open('', '_blank');
+  const { data, error } = await db.rpc('attachment_for_link', { p_token: currentLinkToken, p_id: id });
+  if (error || !data) {
+    if (win) win.close();
+    if (err) {
+      err.textContent = 'This attachment is no longer available.';
+      err.style.display = 'block';
+    }
+    return;
+  }
+  const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+  const viewable = VIEWABLE_TYPES.test(data.type || '');
+  const url = URL.createObjectURL(new Blob([bytes], { type: viewable ? data.type : 'application/octet-stream' }));
+  if (viewable && win) {
+    win.location.href = url;
+  } else {
+    if (win) win.close();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = data.name || 'attachment';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
 }
 
 // ═══════════════════════════════════════
@@ -1597,6 +1806,7 @@ function collectWorkOrder() {
     labour, materials, total: fmt(total),
     company: { name: S.name, abn: S.abn, phone: S.phone, website: S.website, offices: S.offices },
     terms: S.terms || defaultTerms(S.name || 'Your Company'),
+    attachments: attachmentsForRecord(),
   };
 }
 
@@ -1704,6 +1914,7 @@ function renderWorkOrder(r) {
     <div class="wo-desc-head">Description</div>
     <div class="wo-callout">${h(r.callType)}</div>
     ${workSections(r)}
+    ${attachmentsSection(r)}
     <ul class="wo-bullets">${bullets}</ul>
     ${r.invoiceLine ? `<div class="wo-invoicing"><b>Invoicing:</b> ${h(r.invoiceLine.split('{number}').join(r.woNum))}</div>` : ''}
 
@@ -1722,6 +1933,68 @@ function renderWorkOrder(r) {
       <hr class="wo-thin-rule">
     </div>
   `;
+}
+
+// The address Subcontractors open a Work Order's link at: the web address in
+// Settings, or else the address this app is opened from (if it's a web address).
+function linkBase() {
+  if (S.publicUrl) return S.publicUrl;
+  return /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '';
+}
+
+function workOrderLink(r) {
+  const base = r && r.linkToken && !r.linkRevoked ? linkBase() : '';
+  return base ? `${base}?wo=${r.linkToken}` : '';
+}
+
+// Fetches the link token the database gave an Issued Work Order.
+async function attachLink(record) {
+  const { data, error } = await db.from('work_orders').select('link_token, link_revoked').eq('number', record.woNum).maybeSingle();
+  if (!error && data) {
+    record.linkToken = data.link_token;
+    record.linkRevoked = data.link_revoked;
+  }
+}
+
+async function setLinkRevoked(i, revoked) {
+  const r = H[i];
+  if (!r) return;
+  const { error } = await db.rpc('set_work_order_link_revoked', { p_number: r.woNum, p_revoked: revoked });
+  if (error) { toast("Couldn't change the link. Check your internet connection."); return; }
+  toast(revoked ? `Link for #${r.woNum} revoked` : `Link for #${r.woNum} restored`);
+  await loadHistory();
+}
+
+// ── The read-only link page (index.html?wo=<token>) ──
+function linkTokenInAddress() {
+  return new URLSearchParams(location.search).get('wo');
+}
+
+function showLinkMessage(title, text) {
+  document.getElementById('linkMessageTitle').textContent = title;
+  document.getElementById('linkMessageText').textContent = text;
+  document.getElementById('linkMessage').style.display = 'block';
+}
+
+let currentLinkToken = '';
+async function openLinkPage(token) {
+  currentLinkToken = token;
+  document.body.classList.add('link-view');
+  document.title = 'Work Order';
+  const unavailable = () => showLinkMessage('This Work Order is no longer available',
+    'Contact the company that sent you this link if you still need it.');
+  if (!/^[0-9a-f]{64}$/.test(token)) return unavailable();
+  if (!db) return showLinkMessage("The Work Order couldn't load", 'Check your internet connection and reload the page.');
+  const { data, error } = await db.rpc('work_order_for_link', { p_token: token });
+  if (error) {
+    return /fetch|network/i.test(error.message || '') || navigator.onLine === false
+      ? showLinkMessage("The Work Order couldn't load", 'Check your internet connection and reload the page.')
+      : unavailable();
+  }
+  if (!data || !data.record) return unavailable();
+  S.logo = data.logo || '';
+  showPreview(data.record, true);
+  document.title = `Work Order #${data.record.woNum}`;
 }
 
 // The Work Order shown in the preview: the one just issued, or a past one
@@ -1744,6 +2017,11 @@ async function generateWO() {
   if (!validateForm() || issuing) return;
   const err = document.getElementById('issueErr');
   err.style.display = 'none';
+  if (attachments.some(a => a.uploading)) {
+    err.textContent = 'Wait for the attachments to finish uploading, then generate the Work Order.';
+    err.style.display = 'block';
+    return;
+  }
   issuing = true;
   document.getElementById('generateBtn').disabled = true;
   try {
@@ -1754,6 +2032,8 @@ async function generateWO() {
     record.woNum = data;
     S.lastIssuedWO = data;
     persist();
+    attachments.forEach(a => { a.fresh = false; });
+    await attachLink(record);
     showPreview(record, false);
     saveAutoEntry();
     refreshCounter();
@@ -1817,6 +2097,7 @@ function useAsTemplate() {
   for (const id of ['f_fault','f_scope','f_exclusions','f_equipMake','f_equipModel','f_equipLocation'])
     document.getElementById(id).value = '';
   document.getElementById('f_equipSaved').value = '';
+  clearAttachments();
   document.getElementById('f_notes').value     = '';
   document.getElementById('f_priority').value  = '';
   document.getElementById('f_attendBy').value  = '';
@@ -1866,6 +2147,7 @@ function openEmailModal() {
   const siteName = document.getElementById('f_siteName').value || 'site';
   const pm       = document.getElementById('f_pm').value || '';
   const coName   = S.name || 'Our Company';
+  const link     = workOrderLink(previewRecord);
 
   // Build signature block
   const member = staffByName(pm);
@@ -1877,7 +2159,10 @@ function openEmailModal() {
   const body =
 `Hi ${subName},
 
-Please find attached work order for site attendance.
+Please find attached work order for site attendance.${link ? `
+
+You can also view this work order online, including on a phone on site (no login needed):
+${link}` : ''}
 
 Please proceed with this work order request and provide an ETA for arrival once scheduled.
 
