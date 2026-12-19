@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, fillWorkOrder, generate, openHistory } = require('./app');
+const { openApp, fillWorkOrder, generate, openHistory, saveSettings } = require('./app');
 
 // December is daylight saving time in Sydney (UTC+11).
 const WED_10AM = new Date('2026-12-16T10:00:00+11:00');
@@ -47,7 +47,7 @@ test('changing a timing in Settings changes the Attend By on new Work Orders', a
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#s_attendUrgentHours')).toHaveValue('24');
   await page.locator('#s_attendUrgentHours').fill('48');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await saveSettings(page);
 
   await fillWorkOrder(page, { priority: 'Urgent' });
   await generate(page);
@@ -69,7 +69,7 @@ test('Attend By is saved in history and reprinted as Issued', async ({ page }) =
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.locator('#s_attendNormalDays').fill('2');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await saveSettings(page);
 
   const history = await openHistory(page);
   await history.getByRole('row', { name: /#1001/ }).getByRole('button', { name: 'View' }).click();
