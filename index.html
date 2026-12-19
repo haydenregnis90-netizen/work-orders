@@ -135,6 +135,8 @@ body.signed-out .signin-overlay { display: block; }
 .signed-in-as { font-size: 12px; opacity: 0.85; margin-right: 6px; }
 .staff-row input { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; }
 .staff-row input:focus { outline: none; border-color: #1a3a5c; }
+#historySearch { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1.5px solid #e5e7eb; border-radius: 6px; font-size: 13px; font-family: inherit; margin-bottom: 12px; }
+#historySearch:focus { outline: none; border-color: #1a3a5c; }
 .wo-section { margin: 8px 0 10px; }
 .wo-section-head { font-size: 12px; font-weight: 700; }
 .wo-section-body { white-space: pre-wrap; font-size: 12.5px; margin-top: 2px; }
@@ -703,7 +705,7 @@ body.signed-out .signin-overlay { display: block; }
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
         <span style="font-size:13px;color:#6b7280;">Every Work Order, newest first, from everyone</span>
       </div>
-      <input type="search" id="historySearch" aria-label="Search Work Orders" placeholder="Search by Work Order Number, Subcontractor or Site" oninput="onHistorySearch()" style="width:100%;margin-bottom:12px;">
+      <input type="search" id="historySearch" aria-label="Search Work Orders" placeholder="Search by Work Order Number, Subcontractor or Site" oninput="onHistorySearch()">
       <div id="historyTableWrap" style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <thead>

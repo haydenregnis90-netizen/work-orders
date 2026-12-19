@@ -74,6 +74,7 @@ test('the next Work Order Number shown follows Work Orders issued by others', as
   const second = await secondStaffMember(browser);
   await fillWorkOrder(second.page);
   await generate(second.page);
+  await expect(workOrder(second.page)).toContainText('WORK ORDER NO. 1001');
 
   await fillWorkOrder(page);
   await generate(page);
