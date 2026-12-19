@@ -60,7 +60,7 @@ test('Use as Template moves to the next number, and the next Generate adds a new
   await generate(page);
   await page.getByRole('button', { name: 'Use as Template' }).click();
 
-  await fillWorkOrder(page, { desc: 'Annual service of rooftop unit' });
+  await fillWorkOrder(page, { scope: 'Annual service of rooftop unit' });
   await generate(page);
   await expect(page.locator('#wo-document')).toContainText('WORK ORDER NO. 1002');
   await backToEdit(page);

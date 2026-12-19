@@ -1,15 +1,59 @@
 // Shared helpers for driving the Work Order Generator the way a Project Manager does.
-const path = require('path');
-const { pathToFileURL } = require('url');
 
-const APP_URL = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+// Served by tests/serve.js, started by playwright.config.js.
+const APP_URL = 'http://localhost:4173/index.html';
+const TEST_PROJECT = require('./test-project');
+const SUPABASE_LIBRARY = require.resolve('@supabase/supabase-js/dist/umd/supabase.js');
 
-// Opens the app in a fresh page. Each Playwright test gets its own browser
-// context, so browser storage always starts empty. Requests to other hosts
-// (the PDF library on a CDN) are blocked so tests never depend on the network.
-async function openApp(page) {
-  await page.route(/^https?:\/\//, route => route.abort());
+// Opens the app in a fresh page, connected to the test Supabase project.
+//
+// Each Playwright test gets its own browser context, so browser storage always
+// starts empty. The Supabase library is served from node_modules instead of
+// its CDN, the test project is reachable, and every other request to another
+// host (such as the PDF library) is blocked so tests don't depend on them.
+//
+// By default it signs up a new throwaway staff login, empties the test
+// database so Work Orders start again at 1001, and reloads signed in. Pass
+// { reset: false } for a second staff member in the same test, or
+// { signedIn: false } to stay on the sign-in screen.
+async function openApp(page, { signedIn = true, reset = true } = {}) {
+  await page.addInitScript(config => {
+    Object.defineProperty(window, 'WO_CONFIG', { value: config, writable: false });
+  }, TEST_PROJECT);
+  await page.route(/^https?:\/\//, route => {
+    const url = route.request().url();
+    if (url.startsWith('https://cdn.jsdelivr.net/npm/@supabase/supabase-js')) {
+      return route.fulfill({ path: SUPABASE_LIBRARY, contentType: 'application/javascript' });
+    }
+    if (url.startsWith(TEST_PROJECT.supabaseUrl) || url.startsWith('http://localhost:4173/')) return route.continue();
+    return route.abort();
+  });
   await page.goto(APP_URL);
+  if (!signedIn) return null;
+
+  const login = await signUpStaff(page);
+  if (reset) {
+    await page.evaluate(async () => {
+      const { error } = await db.rpc('reset_for_tests');
+      if (error) throw new Error(error.message);
+    });
+  }
+  await page.reload();
+  await page.locator('body.signed-in').waitFor();
+  return login;
+}
+
+// Creates a new staff login in the test project and signs the page in with it.
+async function signUpStaff(page) {
+  const login = {
+    email: `staff-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
+    password: `pw-${Math.random().toString(36).slice(2)}-${Date.now()}`,
+  };
+  await page.evaluate(async ({ email, password }) => {
+    const { error } = await db.auth.signUp({ email, password });
+    if (error) throw new Error(error.message);
+  }, login);
+  return login;
 }
 
 // Fills in the fields a Work Order needs before it can be generated.
@@ -18,7 +62,7 @@ async function fillWorkOrder(page, fields = {}) {
     subName: 'Coolair Services',
     siteName: 'Harbour View Hotel',
     siteAddr: '1 Example Street, Newcastle NSW 2300',
-    desc: 'Split system in room 12 not cooling',
+    scope: 'Inspect and repair split system in room 12',
     callType: 'Callout to site for business hours attendance',
     priority: 'Normal',
     ...fields,
@@ -43,4 +87,10 @@ async function openHistory(page) {
   return history;
 }
 
-module.exports = { openApp, fillWorkOrder, generate, openHistory };
+// Saves Settings and waits for the Settings window to close.
+async function saveSettings(page) {
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await page.locator('#settingsOverlay').waitFor({ state: 'hidden' });
+}
+
+module.exports = { openApp, signUpStaff, fillWorkOrder, generate, openHistory, saveSettings };
