@@ -18,6 +18,7 @@ begin
   end if;
   delete from work_orders where true;
   update work_order_counter set next_number = 1001, highest_issued = 0 where id = 1;
+  delete from attachments where true;
   delete from subcontractors where true;
   delete from sites where true;
   update company_settings set settings = '{}', updated_at = now() where id = 1;

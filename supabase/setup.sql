@@ -285,3 +285,50 @@ revoke all on function public.work_order_for_link(text)                  from pu
 revoke all on function public.set_work_order_link_revoked(int, boolean)   from public, anon;
 grant execute on function public.work_order_for_link(text)                to anon, authenticated;
 grant execute on function public.set_work_order_link_revoked(int, boolean) to authenticated;
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Attachments on the link page (#17, docs/adr/0003).
+
+-- Files attached to Work Orders: the Client's photos, earlier reports, floor
+-- plans. A Work Order's record lists the attachments it was Issued with by id.
+-- The file is kept here (base64) rather than in file storage so that the link
+-- page can open it through the same token check as the Work Order.
+create table if not exists public.attachments (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null check (length(name) between 1 and 200),
+  content_type text not null default 'application/octet-stream',
+  size         int  not null check (size between 0 and 10485760),
+  data         text not null,
+  uploaded_by  uuid not null default auth.uid() references auth.users (id),
+  uploaded_at  timestamptz not null default now()
+);
+
+alter table public.attachments enable row level security;
+
+drop policy if exists "Staff manage attachments" on public.attachments;
+create policy "Staff manage attachments" on public.attachments
+  for all to authenticated using (true) with check (true);
+
+revoke all on public.attachments from anon, authenticated;
+grant select, insert, delete on public.attachments to authenticated;
+
+-- An attachment opened from a Work Order's link: only if the link is valid,
+-- not revoked, and the Work Order lists that attachment.
+create or replace function public.attachment_for_link(p_token text, p_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object('name', a.name, 'type', a.content_type, 'data', a.data)
+    from work_orders w
+    join attachments a on a.id = p_id
+   where p_token ~ '^[0-9a-f]{64}$'
+     and w.link_token = p_token
+     and not w.link_revoked
+     and coalesce(w.record -> 'attachments', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('id', p_id::text));
+$$;
+
+revoke all on function public.attachment_for_link(text, uuid) from public;
+grant execute on function public.attachment_for_link(text, uuid) to anon, authenticated;
