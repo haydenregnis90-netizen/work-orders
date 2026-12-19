@@ -126,6 +126,11 @@ input[readonly] { background: #f9fafb; cursor: not-allowed; }
 body:not(.signed-in) .header-btns, body:not(.signed-in) .main-content { display: none; }
 .signin-overlay { display: none; padding: 60px 16px; }
 body.signed-out .signin-overlay { display: block; }
+body.link-view .signin-overlay, body.link-view .header-btns, body.link-view .main-content { display: none !important; }
+body.link-view .preview-toolbar .link-hide { display: none; }
+.link-message { max-width: 520px; margin: 80px auto; background: white; border-radius: 10px; padding: 28px 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; }
+.link-message h2 { color: #1a3a5c; font-size: 20px; margin-bottom: 10px; }
+.link-message p { color: #4b5563; font-size: 14px; }
 .signin-panel { max-width: 380px; margin: 0 auto; background: white; border-radius: 10px; padding: 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
 .signin-panel h2 { font-size: 18px; color: #1a3a5c; margin-bottom: 18px; }
 .signin-panel label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 12px; }
@@ -316,6 +321,10 @@ body.signed-out .signin-overlay { display: block; }
 </header>
 
 <!-- ████ SIGN IN ████ -->
+<div class="link-message" id="linkMessage" role="alert" style="display:none;">
+  <h2 id="linkMessageTitle"></h2>
+  <p id="linkMessageText"></p>
+</div>
 <div class="signin-overlay" id="signInOverlay">
   <form class="signin-panel" onsubmit="signIn(event)">
     <h2>Sign in to issue Work Orders</h2>
@@ -361,6 +370,11 @@ body.signed-out .signin-overlay { display: block; }
           <div class="form-group">
             <label>Service CC Email</label>
             <input type="email" id="s_email2" placeholder="service@yourcompany.com.au">
+          </div>
+          <div class="form-group full">
+            <label for="s_publicUrl">Web Address of This App <span style="font-weight:400;color:#9ca3af;">(for the Work Order link in emails)</span></label>
+            <input type="url" id="s_publicUrl" placeholder="Leave blank to use the address this app is opened from">
+            <div id="s_publicUrlErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
           </div>
           <div class="form-group full">
             <label>Invoicing Instruction</label>
@@ -676,7 +690,7 @@ body.signed-out .signin-overlay { display: block; }
 <!-- ████ PREVIEW OVERLAY ████ -->
 <div class="preview-overlay" id="previewOverlay">
   <div class="preview-toolbar">
-    <button class="btn btn-secondary" onclick="closePreview()">← Back to Edit</button>
+    <button class="btn btn-secondary link-hide" onclick="closePreview()">← Back to Edit</button>
     <button class="btn btn-primary" onclick="downloadPDF()">⬇ Download PDF</button>
     <button class="btn" style="background:#555;color:white;" onclick="window.print()">🖨 Print</button>
     <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
@@ -1054,7 +1068,9 @@ async function refreshCounter() {
 
 window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
-  startSession();
+  const token = linkTokenInAddress();
+  if (token !== null) openLinkPage(token.trim().toLowerCase());
+  else startSession();
   initDate();
   calcPricing();
   updateBadge();
@@ -1166,7 +1182,7 @@ async function loadHistory(more = false) {
   const request = ++historyRequest;
   const search = historySearchText();
   let query = db.from('work_orders')
-    .select('number, record, issued_by_email, imported')
+    .select('number, record, issued_by_email, imported, link_token, link_revoked')
     .order('number', { ascending: false })
     .range(more ? H.length : 0, (more ? H.length : 0) + HISTORY_PAGE - 1);
   if (search) {
@@ -1181,6 +1197,8 @@ async function loadHistory(more = false) {
     ...row.record,
     woNum: row.number,
     issuedBy: row.imported ? `Imported by ${row.issued_by_email || 'staff'}` : row.issued_by_email,
+    linkToken: row.link_token,
+    linkRevoked: row.link_revoked,
   }));
   H = more ? [...H, ...rows] : rows;
   historyHasMore = data.length === HISTORY_PAGE;
@@ -1241,6 +1259,9 @@ function renderHistory() {
           ? `<button onclick="viewFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#1a3a5c;border:none;border-radius:4px;cursor:pointer;color:white;font-weight:600;">View</button>`
           : `<span style="font-size:11px;color:#9ca3af;">Incomplete record</span>`}
         <button onclick="reloadFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Load</button>
+        ${r.linkRevoked
+          ? `<div style="margin-top:4px;font-size:11px;color:#b91c1c;">Link revoked <button onclick="setLinkRevoked(${i}, false)" style="font-size:11px;padding:2px 6px;background:#e8edf7;border:none;border-radius:4px;cursor:pointer;color:#1a3a5c;font-weight:600;">Restore link</button></div>`
+          : `<div style="margin-top:4px;"><button onclick="setLinkRevoked(${i}, true)" style="font-size:11px;padding:2px 6px;background:#fee2e2;border:none;border-radius:4px;cursor:pointer;color:#dc2626;font-weight:600;">Revoke link</button></div>`}
       </td>
     </tr>`).join('');
 }
@@ -1348,6 +1369,8 @@ async function openSettings() {
   document.getElementById('s_attendUrgentHours').value = positiveOr(S.attendUrgentHours, 24);
   document.getElementById('s_attendNormalDays').value = positiveOr(S.attendNormalDays, 5);
   document.getElementById('s_invoiceText').value = S.invoiceText || DEFAULT_INVOICE_TEXT;
+  document.getElementById('s_publicUrl').value = S.publicUrl || '';
+  document.getElementById('s_publicUrlErr').style.display = 'none';
   document.getElementById('staffList').innerHTML = (S.staff || []).map(staffRowHTML).join('');
   if (S.logo) {
     document.getElementById('logoPreview').innerHTML =
@@ -1363,6 +1386,14 @@ function bgClickSettings(e) {
   if (e.target === document.getElementById('settingsOverlay')) closeSettings();
 }
 async function saveSettings() {
+  const publicUrl = document.getElementById('s_publicUrl').value.trim();
+  const urlErr = document.getElementById('s_publicUrlErr');
+  if (publicUrl && !/^https?:\/\/[^\s/?#]+[^\s?#]*$/i.test(publicUrl)) {
+    urlErr.textContent = 'Enter a web address starting with https://, or leave it blank.';
+    urlErr.style.display = 'block';
+    return;
+  }
+  urlErr.style.display = 'none';
   const startErr = document.getElementById('s_startWOErr');
   const ns  = parseInt(document.getElementById('s_startWO').value);
   const changingStart = !isNaN(ns) && ns > 0 && ns !== S.startWO;
@@ -1388,6 +1419,7 @@ async function saveSettings() {
   S.sigPhone = document.getElementById('s_sigPhone').value.trim();
   S.sigEmail = document.getElementById('s_sigEmail').value.trim();
   S.staff = readStaffRows();
+  S.publicUrl = publicUrl;
   const it = document.getElementById('s_invoiceText').value.trim();
   S.invoiceText = it === DEFAULT_INVOICE_TEXT ? '' : it;
   for (const key of ['attendEmergencyHours', 'attendUrgentHours', 'attendNormalDays']) {
@@ -1724,6 +1756,66 @@ function renderWorkOrder(r) {
   `;
 }
 
+// The address Subcontractors open a Work Order's link at: the web address in
+// Settings, or else the address this app is opened from (if it's a web address).
+function linkBase() {
+  if (S.publicUrl) return S.publicUrl;
+  return /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '';
+}
+
+function workOrderLink(r) {
+  const base = r && r.linkToken && !r.linkRevoked ? linkBase() : '';
+  return base ? `${base}?wo=${r.linkToken}` : '';
+}
+
+// Fetches the link token the database gave an Issued Work Order.
+async function attachLink(record) {
+  const { data, error } = await db.from('work_orders').select('link_token, link_revoked').eq('number', record.woNum).maybeSingle();
+  if (!error && data) {
+    record.linkToken = data.link_token;
+    record.linkRevoked = data.link_revoked;
+  }
+}
+
+async function setLinkRevoked(i, revoked) {
+  const r = H[i];
+  if (!r) return;
+  const { error } = await db.rpc('set_work_order_link_revoked', { p_number: r.woNum, p_revoked: revoked });
+  if (error) { toast("Couldn't change the link. Check your internet connection."); return; }
+  toast(revoked ? `Link for #${r.woNum} revoked` : `Link for #${r.woNum} restored`);
+  await loadHistory();
+}
+
+// ── The read-only link page (index.html?wo=<token>) ──
+function linkTokenInAddress() {
+  return new URLSearchParams(location.search).get('wo');
+}
+
+function showLinkMessage(title, text) {
+  document.getElementById('linkMessageTitle').textContent = title;
+  document.getElementById('linkMessageText').textContent = text;
+  document.getElementById('linkMessage').style.display = 'block';
+}
+
+async function openLinkPage(token) {
+  document.body.classList.add('link-view');
+  document.title = 'Work Order';
+  const unavailable = () => showLinkMessage('This Work Order is no longer available',
+    'Contact the company that sent you this link if you still need it.');
+  if (!/^[0-9a-f]{64}$/.test(token)) return unavailable();
+  if (!db) return showLinkMessage("The Work Order couldn't load", 'Check your internet connection and reload the page.');
+  const { data, error } = await db.rpc('work_order_for_link', { p_token: token });
+  if (error) {
+    return /fetch|network/i.test(error.message || '') || navigator.onLine === false
+      ? showLinkMessage("The Work Order couldn't load", 'Check your internet connection and reload the page.')
+      : unavailable();
+  }
+  if (!data || !data.record) return unavailable();
+  S.logo = data.logo || '';
+  showPreview(data.record, true);
+  document.title = `Work Order #${data.record.woNum}`;
+}
+
 // The Work Order shown in the preview: the one just issued, or a past one
 // being reprinted from history.
 let previewRecord = null;
@@ -1754,6 +1846,7 @@ async function generateWO() {
     record.woNum = data;
     S.lastIssuedWO = data;
     persist();
+    await attachLink(record);
     showPreview(record, false);
     saveAutoEntry();
     refreshCounter();
@@ -1866,6 +1959,7 @@ function openEmailModal() {
   const siteName = document.getElementById('f_siteName').value || 'site';
   const pm       = document.getElementById('f_pm').value || '';
   const coName   = S.name || 'Our Company';
+  const link     = workOrderLink(previewRecord);
 
   // Build signature block
   const member = staffByName(pm);
@@ -1877,7 +1971,10 @@ function openEmailModal() {
   const body =
 `Hi ${subName},
 
-Please find attached work order for site attendance.
+Please find attached work order for site attendance.${link ? `
+
+You can also view this work order online, including on a phone on site (no login needed):
+${link}` : ''}
 
 Please proceed with this work order request and provide an ETA for arrival once scheduled.
 

@@ -227,3 +227,61 @@ $$;
 
 revoke all on function public.import_work_orders(jsonb, int) from public, anon;
 grant execute on function public.import_work_orders(jsonb, int) to authenticated;
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Read-only link page for Subcontractors (#16).
+
+-- Each Work Order has a long random link token (two random UUIDs: 244 random
+-- bits) that opens it read-only without signing in, until it is revoked.
+alter table public.work_orders add column if not exists link_token text;
+alter table public.work_orders add column if not exists link_revoked boolean not null default false;
+update public.work_orders
+   set link_token = replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')
+ where link_token is null;
+alter table public.work_orders
+  alter column link_token set default (replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')),
+  alter column link_token set not null;
+create unique index if not exists work_orders_link_token on public.work_orders (link_token);
+
+-- The Work Order for a link, as Issued, with the company logo; nothing if the
+-- token doesn't match exactly or the link has been revoked. Anyone with the
+-- link can call this; it never returns any other Work Order.
+create or replace function public.work_order_for_link(p_token text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+           'record', w.record,
+           'logo', coalesce((select settings ->> 'logo' from company_settings where id = 1), '')
+         )
+    from work_orders w
+   where p_token ~ '^[0-9a-f]{64}$'
+     and w.link_token = p_token
+     and not w.link_revoked;
+$$;
+
+-- Revokes a Work Order's link, or restores it.
+create or replace function public.set_work_order_link_revoked(p_number int, p_revoked boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in to change a Work Order link';
+  end if;
+  update work_orders set link_revoked = coalesce(p_revoked, true), updated_at = now() where number = p_number;
+  if not found then
+    raise exception 'There is no Work Order %', p_number;
+  end if;
+end;
+$$;
+
+revoke all on function public.work_order_for_link(text)                  from public;
+revoke all on function public.set_work_order_link_revoked(int, boolean)   from public, anon;
+grant execute on function public.work_order_for_link(text)                to anon, authenticated;
+grant execute on function public.set_work_order_link_revoked(int, boolean) to authenticated;
