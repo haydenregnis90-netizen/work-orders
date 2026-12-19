@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, fillWorkOrder, generate, openHistory } = require('./app');
+const { openApp, fillWorkOrder, generate, openHistory, saveSettings } = require('./app');
 
 const workOrder = page => page.locator('#wo-document');
 
@@ -51,7 +51,7 @@ test('editing the Terms and Conditions does not change a reprinted Work Order', 
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.locator('#s_terms').fill('1. Brand new terms.');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await saveSettings(page);
 
   await (await historyRow(page, 1001)).getByRole('button', { name: 'View' }).click();
   await expect(workOrder(page)).toContainText('30 days EOM');

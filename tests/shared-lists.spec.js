@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, fillWorkOrder, generate, openHistory } = require('./app');
+const { openApp, fillWorkOrder, generate, openHistory, saveSettings } = require('./app');
 
 const workOrder = page => page.locator('#wo-document');
 
@@ -75,11 +75,11 @@ test('a Subcontractor removed by one staff member is no longer offered to the ot
   const other = await secondStaffMember(browser);
   await issue(page, { subName: 'Coolair Services', subEmail: 'jobs@coolair.example' });
   const before = await openHistory(other);
-  await expect(before.getByRole('row', { name: /Coolair Services/ })).toBeVisible();
+  await expect(before.locator('#savedSubsWrap').getByRole('row', { name: /Coolair Services/ })).toBeVisible();
   await other.locator('#historyOverlay .close-btn').click();
 
   const history = await openHistory(page);
-  await history.getByRole('row', { name: /Coolair Services/ }).getByRole('button', { name: 'Remove' }).click();
+  await history.locator('#savedSubsWrap').getByRole('row', { name: /Coolair Services/ }).getByRole('button', { name: 'Remove' }).click();
   await expect(history.getByText('No saved subcontractors yet')).toBeVisible();
 
   const otherHistory = await openHistory(other);
@@ -93,8 +93,7 @@ test("company Settings changed by one staff member apply to the other's next Wor
   await openSettings(page);
   await page.locator('#s_name').fill('Summit Air Pty Ltd');
   await page.locator('#s_email1').fill('accounts@summitair.example');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
-  await expect(page.locator('#s_name')).not.toBeVisible();
+  await saveSettings(page);
 
   await fillWorkOrder(other);
   await generate(other);
@@ -111,8 +110,7 @@ test('the staff list is shared, and the other staff member sees changes in Setti
   const row = page.locator('.staff-row').last();
   await row.getByPlaceholder('Name').fill('Natalie Jones');
   await row.getByPlaceholder('Phone').fill('0400 111 222');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
-  await expect(page.locator('#s_name')).not.toBeVisible();
+  await saveSettings(page);
 
   await openSettings(other);
   await expect(other.locator('.staff-row input[placeholder="Name"]')).toHaveValue('Natalie Jones');

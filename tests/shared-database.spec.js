@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, signUpStaff, fillWorkOrder, generate, openHistory } = require('./app');
+const { openApp, signUpStaff, fillWorkOrder, generate, openHistory, saveSettings } = require('./app');
 
 const workOrder = page => page.locator('#wo-document');
 const generateButton = page => page.getByRole('button', { name: 'Generate Work Order' });
@@ -89,7 +89,7 @@ test('the Project Manager defaults to the signed-in staff member and can be chan
   const row = page.locator('.staff-row').last();
   await row.getByPlaceholder('Name').fill('Hayden Smith');
   await row.getByPlaceholder('Email').fill(login.email);
-  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await saveSettings(page);
   await fillWorkOrder(page);
   await generate(page);
   await page.getByRole('button', { name: 'New Work Order' }).click();

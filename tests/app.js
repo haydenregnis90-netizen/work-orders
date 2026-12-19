@@ -1,8 +1,7 @@
 // Shared helpers for driving the Work Order Generator the way a Project Manager does.
-const path = require('path');
-const { pathToFileURL } = require('url');
 
-const APP_URL = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
+// Served by tests/serve.js, started by playwright.config.js.
+const APP_URL = 'http://localhost:4173/index.html';
 const TEST_PROJECT = require('./test-project');
 const SUPABASE_LIBRARY = require.resolve('@supabase/supabase-js/dist/umd/supabase.js');
 
@@ -26,7 +25,7 @@ async function openApp(page, { signedIn = true, reset = true } = {}) {
     if (url.startsWith('https://cdn.jsdelivr.net/npm/@supabase/supabase-js')) {
       return route.fulfill({ path: SUPABASE_LIBRARY, contentType: 'application/javascript' });
     }
-    if (url.startsWith(TEST_PROJECT.supabaseUrl)) return route.continue();
+    if (url.startsWith(TEST_PROJECT.supabaseUrl) || url.startsWith('http://localhost:4173/')) return route.continue();
     return route.abort();
   });
   await page.goto(APP_URL);
@@ -88,4 +87,10 @@ async function openHistory(page) {
   return history;
 }
 
-module.exports = { openApp, signUpStaff, fillWorkOrder, generate, openHistory };
+// Saves Settings and waits for the Settings window to close.
+async function saveSettings(page) {
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await page.locator('#settingsOverlay').waitFor({ state: 'hidden' });
+}
+
+module.exports = { openApp, signUpStaff, fillWorkOrder, generate, openHistory, saveSettings };
