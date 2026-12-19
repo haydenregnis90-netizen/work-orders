@@ -128,7 +128,7 @@ body:not(.signed-in) .header-btns, body:not(.signed-in) .main-content { display:
 body.signed-out .signin-overlay { display: block; }
 body.link-view .signin-overlay, body.link-view .header-btns, body.link-view .main-content { display: none !important; }
 body.link-view .preview-toolbar .link-hide { display: none; }
-.link-message { max-width: 520px; margin: 80px auto; background: white; border-radius: 10px; padding: 28px 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; }
+.link-message { max-width: 520px; width: calc(100% - 32px); box-sizing: border-box; margin: 80px auto; background: white; border-radius: 10px; padding: 28px 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; }
 .link-message h2 { color: #1a3a5c; font-size: 20px; margin-bottom: 10px; }
 .link-message p { color: #4b5563; font-size: 14px; }
 .signin-panel { max-width: 380px; margin: 0 auto; background: white; border-radius: 10px; padding: 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
@@ -304,6 +304,10 @@ body.link-view .preview-toolbar .link-hide { display: none; }
   .form-grid, .pricing-grid { grid-template-columns: 1fr; }
   .form-group.full { grid-column: 1; }
   #wo-document { width: 100%; padding: 16px; font-size: 8pt; }
+  .wo-doc-wrap { padding: 12px 8px 32px; }
+  .wo-info td { font-size: 8pt; padding: 3px 4px; }
+  .wo-info td:not(.lbl) { overflow-wrap: anywhere; }
+  .wo-info .lbl { white-space: normal; width: auto; }
 }
 </style>
 </head>
@@ -372,7 +376,7 @@ body.link-view .preview-toolbar .link-hide { display: none; }
             <input type="email" id="s_email2" placeholder="service@yourcompany.com.au">
           </div>
           <div class="form-group full">
-            <label for="s_publicUrl">Web Address of This App <span style="font-weight:400;color:#9ca3af;">(for the Work Order link in emails)</span></label>
+            <label for="s_publicUrl">Web Address of This App <span style="font-weight:400;color:#9ca3af;">(used for the Work Order link)</span></label>
             <input type="url" id="s_publicUrl" placeholder="Leave blank to use the address this app is opened from">
             <div id="s_publicUrlErr" role="alert" style="display:none; margin-top:6px; font-size:13px; color:#dc2626;"></div>
           </div>
