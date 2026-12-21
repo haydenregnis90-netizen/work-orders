@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Work Order Generator</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <style>
@@ -365,6 +366,14 @@ body.link-view .preview-toolbar .link-hide { display: none; }
             <input type="text" id="s_abn" placeholder="e.g. 42 615 781 416">
           </div>
           <div class="form-group">
+            <label for="s_licence">Licence Number</label>
+            <input type="text" id="s_licence" placeholder="e.g. 502736C">
+          </div>
+          <div class="form-group">
+            <label for="s_arctick">ARCtick Number</label>
+            <input type="text" id="s_arctick" placeholder="e.g. AU56998">
+          </div>
+          <div class="form-group">
             <label>Phone</label>
             <input type="text" id="s_phone" placeholder="e.g. 1300 230 255">
           </div>
@@ -524,6 +533,10 @@ body.link-view .preview-toolbar .link-hide { display: none; }
           <div class="form-group">
             <label>Date</label>
             <input type="date" id="f_date">
+          </div>
+          <div class="form-group">
+            <label for="f_jobNo">ServiceM8 Job #</label>
+            <input type="text" id="f_jobNo" inputmode="numeric" placeholder="e.g. 303" oninput="this.value=this.value.replace(/\D/g,'');clearErr(this)">
           </div>
           <div class="form-group">
             <label>Project Manager (P.M.)</label>
@@ -776,6 +789,14 @@ body.link-view .preview-toolbar .link-hide { display: none; }
       <div class="email-meta-row">
         <span class="email-meta-label">To:</span>
         <input type="email" class="email-meta-val" id="em_to" placeholder="subcontractor@email.com">
+      </div>
+      <div class="email-meta-row">
+        <label class="email-meta-label" for="em_bcc">Bcc:</label>
+        <input type="text" class="email-meta-val" id="em_bcc" placeholder="Service CC Email from Settings">
+      </div>
+      <div class="email-meta-row">
+        <label class="email-meta-label" for="em_bcc2">Extra Bcc:</label>
+        <input type="email" class="email-meta-val" id="em_bcc2" placeholder="Paste the ServiceM8 job email address">
       </div>
       <div class="email-meta-row">
         <span class="email-meta-label">Subject:</span>
@@ -1265,7 +1286,7 @@ function renderHistory() {
   tbody.innerHTML = H.map((r,i) => `
     <tr style="border-bottom:1px solid #f0f2f6;${i%2===0?'background:#fafbff':''}">
       <td style="padding:8px 10px;font-weight:700;color:#1a3a5c;">#${r.woNum}</td>
-      <td style="padding:8px 10px;white-space:nowrap;">${r.date}</td>
+      <td style="padding:8px 10px;white-space:nowrap;">${r.date}${r.status === 'Sent' ? `<div style="font-size:11px;color:#15803d;font-weight:600;">Sent${r.sentAt ? ' ' + h(new Date(r.sentAt).toLocaleDateString('en-AU')) : ''}</div>` : ''}</td>
       <td style="padding:8px 10px;">${h(r.subName)}</td>
       <td style="padding:8px 10px;">${h(r.siteName)}</td>
       <td style="padding:8px 10px;">${h(r.pm)}</td>
@@ -1322,6 +1343,7 @@ function reloadFromHistory(i) {
   persist();
   refreshCounter();
   const set = (id, val) => { document.getElementById(id).value = val; };
+  set('f_jobNo', r.jobNo || '');
   set('f_subName', r.subName || '');
   set('f_subEmail', r.subEmail || '');
   set('f_subState', r.subState || '');
@@ -1371,6 +1393,8 @@ async function openSettings() {
   document.getElementById('settingsErr').style.display = 'none';
   document.getElementById('s_name').value     = S.name;
   document.getElementById('s_abn').value      = S.abn;
+  document.getElementById('s_licence').value  = S.licence || '';
+  document.getElementById('s_arctick').value  = S.arctick || '';
   document.getElementById('s_phone').value    = S.phone;
   document.getElementById('s_website').value  = S.website;
   document.getElementById('s_email1').value   = S.email1;
@@ -1427,6 +1451,8 @@ async function saveSettings() {
   startErr.style.display = 'none';
   S.name    = document.getElementById('s_name').value.trim();
   S.abn     = document.getElementById('s_abn').value.trim();
+  S.licence = document.getElementById('s_licence').value.trim();
+  S.arctick = document.getElementById('s_arctick').value.trim();
   S.phone   = document.getElementById('s_phone').value.trim();
   S.website = document.getElementById('s_website').value.trim();
   S.email1  = document.getElementById('s_email1').value.trim();
@@ -1516,7 +1542,7 @@ function clearForm() {
   resetFields();
 }
 function resetFields() {
-  ['f_pm','f_subName','f_subEmail','f_siteContact','f_siteName','f_siteAddr','f_sitePhone',
+  ['f_jobNo','f_pm','f_subName','f_subEmail','f_siteContact','f_siteName','f_siteAddr','f_sitePhone',
    'f_fault','f_scope','f_exclusions','f_equipMake','f_equipModel','f_equipLocation',
    'f_notes','f_customCall','f_attendBy','f_siteAccess','f_accessNotes'].forEach(id => {
     const el = document.getElementById(id);
@@ -1700,6 +1726,7 @@ async function openLinkAttachment(id) {
 // ═══════════════════════════════════════
 function validateForm() {
   const required = [
+    { id: 'f_jobNo',    label: 'ServiceM8 Job #' },
     { id: 'f_subName',  label: 'Subcontractor Name' },
     { id: 'f_siteName', label: 'Site Name' },
     { id: 'f_siteAddr', label: 'Site Address' },
@@ -1782,6 +1809,7 @@ function collectWorkOrder() {
   return {
     record: RECORD_VERSION,
     woNum: S.currentWO,
+    jobNo: v('f_jobNo').trim(),
     dateRaw: v('f_date'), date: fmtDate(v('f_date')),
     pm: v('f_pm'),
     pmPhone: (staffByName(v('f_pm')) || {}).phone || '',
@@ -1804,7 +1832,7 @@ function collectWorkOrder() {
     quote: document.getElementById('cb_quote').checked,
     delivHours: deliverablesDueHours(),
     labour, materials, total: fmt(total),
-    company: { name: S.name, abn: S.abn, phone: S.phone, website: S.website, offices: S.offices },
+    company: { name: S.name, abn: S.abn, licence: S.licence, arctick: S.arctick, phone: S.phone, website: S.website, offices: S.offices },
     terms: S.terms || defaultTerms(S.name || 'Your Company'),
     attachments: attachmentsForRecord(),
   };
@@ -1837,7 +1865,8 @@ function renderWorkOrder(r) {
     ? `<div class="wo-logo"><img src="${S.logo}" alt="logo"></div>`
     : `<div class="wo-logo"><div class="wo-logo-placeholder">Your<br>Logo</div></div>`;
 
-  const coLines = [co.phone ? `Tel. ${h(co.phone)}` : '', co.website ? h(co.website) : '', co.abn ? `ABN ${h(co.abn)}` : ''].filter(Boolean).join('<br>');
+  const coLines = [co.phone ? `Tel. ${h(co.phone)}` : '', co.website ? h(co.website) : '', co.abn ? `ABN ${h(co.abn)}` : '',
+    [co.licence ? `Lic. ${h(co.licence)}` : '', co.arctick ? `ARCtick ${h(co.arctick)}` : ''].filter(Boolean).join(' · ')].filter(Boolean).join('<br>');
 
   const officeLines = co.offices
     ? co.offices.split('\n').filter(l=>l.trim()).map(l=>`<div>${h(l.trim())}</div>`).join('')
@@ -1897,6 +1926,10 @@ function renderWorkOrder(r) {
         <td class="lbl">Date</td><td>${h(r.date)}</td>
         <td class="lbl" style="padding-left:28px;">Attend By</td><td><b>${h(fmtDateTime(r.attendBy))}</b></td>
       </tr>
+      ${r.jobNo ? `<tr>
+        <td class="lbl">ServiceM8 Job</td><td>#${h(r.jobNo)}</td>
+        <td class="lbl" style="padding-left:28px;">Priority</td><td>${h(r.priority)}</td>
+      </tr>` : ''}
       <tr>
         <td class="lbl">P.M.</td><td>${h(r.pm)}</td>
         <td class="lbl" style="padding-left:28px;">P.M. Contact</td>
@@ -1917,6 +1950,7 @@ function renderWorkOrder(r) {
     ${attachmentsSection(r)}
     <ul class="wo-bullets">${bullets}</ul>
     ${r.invoiceLine ? `<div class="wo-invoicing"><b>Invoicing:</b> ${h(r.invoiceLine.split('{number}').join(r.woNum))}</div>` : ''}
+    <div class="wo-invoicing"><b>Please quote WO ${h(r.woNum)} on your invoice.</b></div>
 
     <div class="wo-terms-wrap">
       <div class="wo-terms-title">${h(co.name || 'Company')} Payment Terms &amp; Conditions</div>
@@ -2062,17 +2096,32 @@ function viewFromHistory(i) {
 // ═══════════════════════════════════════
 //  PDF / PRINT / NAV
 // ═══════════════════════════════════════
+// The PDF file name, such as WorkOrder_1874_Job303_23-12-2026.pdf.
+function pdfFilename(r) {
+  const dateStr = (r ? r.date : fmtDate(document.getElementById('f_date').value)).replace(/\//g,'-');
+  const job = r ? r.jobNo : document.getElementById('f_jobNo').value.trim();
+  return `WorkOrder_${r ? r.woNum : S.currentWO}${job ? `_Job${job}` : ''}_${dateStr}.pdf`;
+}
+
+// Draws the Work Order with jsPDF's HTML renderer, which writes real,
+// selectable text rather than a picture of the page.
 function downloadPDF() {
   const el = document.getElementById('wo-document');
-  const dateStr = (previewRecord ? previewRecord.date : fmtDate(document.getElementById('f_date').value)).replace(/\//g,'-');
-  const filename = `WorkOrder_${previewRecord ? previewRecord.woNum : S.currentWO}_${dateStr}.pdf`;
-  html2pdf().set({
-    margin: 0,
-    filename: filename,
-    image: { type: 'jpeg', quality: 0.97 },
-    html2canvas: { scale: 2, useCORS: true, logging: false },
-    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-  }).from(el).save();
+  const filename = pdfFilename(previewRecord);
+  if (!window.jspdf || !window.html2canvas) {
+    toast('The PDF maker did not load. Check your connection and reload the page.');
+    return Promise.resolve(false);
+  }
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  doc.setProperties({ title: `Work Order ${previewRecord ? previewRecord.woNum : S.currentWO}` });
+  return new Promise(resolve => {
+    doc.html(el, {
+      x: 0, y: 0, width: 210, windowWidth: el.scrollWidth || 794,
+      autoPaging: 'text', margin: [0, 0, 8, 0],
+      html2canvas: { useCORS: true, logging: false },
+      callback: d => { d.save(filename); resolve(true); },
+    });
+  });
 }
 function closePreview() {
   document.getElementById('previewOverlay').classList.remove('active');
@@ -2156,25 +2205,39 @@ function openEmailModal() {
     : [S.sigName || pm || '', coName, S.sigPhone || S.phone || '', S.sigEmail || '']
   ).filter(Boolean).join('\n');
 
-  const body =
-`Hi ${subName},
+  const r = previewRecord || collectWorkOrder();
+  const woNum = r.woNum;
+  const notStated = (x, none = 'Not stated') => (x && String(x).trim()) || none;
+  const agreed = (r.labour || 0) + (r.materials || 0);
+  const attendBy = r.attendBy ? new Date(r.attendBy).toLocaleDateString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+  const access = [r.siteAccess, r.accessNotes].filter(Boolean).join(' ');
+  const equipment = [[r.equipMake, r.equipModel].filter(Boolean).join(' '), r.equipLocation].filter(Boolean).join(', ');
 
-Please find attached work order for site attendance.${link ? `
+  const body = [
+    `WO: ${woNum}`,
+    `ServiceM8 Job: ${notStated(r.jobNo)}`,
+    `Subcontractor: ${r.subName || ''} (${r.subEmail || ''})`,
+    `Client: ${r.siteName || ''}`,
+    `Site: ${r.siteAddr || ''}`,
+    `Site contact: ${notStated([r.siteContact, r.sitePhone].filter(Boolean).join(' '))}`,
+    `Priority: ${notStated(r.priority)}   Required by: ${notStated(attendBy)}`,
+    `Work: ${notStated(r.scope || r.desc || r.fault)}`,
+    `Equipment: ${notStated(equipment)}`,
+    `Access: ${notStated(access, 'None')}`,
+    `Agreed value: ${agreed > 0 ? `${fmt(agreed)} ex GST` : 'Not stated'}`,
+    `Please reply with your ETA and quote WO ${woNum} on your invoice.`,
+  ].join('\n') + (link ? `
 
-You can also view this work order online, including on a phone on site (no login needed):
-${link}` : ''}
-
-Please proceed with this work order request and provide an ETA for arrival once scheduled.
-
-Please note: Refer to attached work order for attendance information and ${coName} Terms and conditions.
-
-In the event you require any additional information or to discuss the attached work order value, contact the undersigned.
+View this work order online, including on a phone on site (no login needed):
+${link}` : '') + `
 
 Regards,
 ${sigLines}`;
 
   document.getElementById('em_to').value      = subEmail;
-  document.getElementById('em_subject').value = `Work Order #${previewRecord ? previewRecord.woNum : S.currentWO} – ${siteName}`;
+  document.getElementById('em_bcc').value     = S.email2 || '';
+  document.getElementById('em_bcc2').value    = '';
+  document.getElementById('em_subject').value = `Work order ${woNum} – Job #${r.jobNo || ''} ${r.siteName || siteName}`.replace(/\s+/g, ' ').trim();
   document.getElementById('emailBodyTA').value = body;
 
   document.getElementById('emailOverlay').classList.add('active');
@@ -2199,16 +2262,23 @@ function copyEmailBody() {
   }
 }
 
-function openOutlook() {
+async function openOutlook() {
   // 1. Download the PDF first
   downloadPDF();
   // 2. Build Outlook Web compose URL (works for Microsoft 365 / Outlook.com)
   const to      = document.getElementById('em_to').value;
+  const bcc     = [document.getElementById('em_bcc').value, document.getElementById('em_bcc2').value]
+    .join(';').split(/[;,\s]+/).filter(Boolean).filter((a, i, all) => all.indexOf(a) === i).join(';');
   const subject = document.getElementById('em_subject').value;
   const body    = document.getElementById('emailBodyTA').value;
-  const url = `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(to)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const url = `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(to)}${bcc ? `&bcc=${encodeURIComponent(bcc)}` : ''}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   window.open(url, '_blank');
   toast('📎 PDF downloaded — attach it in Outlook before sending!');
+  // 3. Log it as sent
+  if (previewRecord && db && currentUser) {
+    const { error } = await db.rpc('mark_work_order_sent', { p_number: previewRecord.woNum });
+    if (!error) { previewRecord.status = 'Sent'; loadHistory(); }
+  }
 }
 
 // ═══════════════════════════════════════
