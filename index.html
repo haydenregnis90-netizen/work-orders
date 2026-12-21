@@ -17,11 +17,12 @@ body { font-family: 'Segoe UI', Arial, sans-serif; background: #eef1f6; color: #
   background: linear-gradient(135deg, #1a3a5c 0%, #1e4f8a 100%);
   color: white; padding: 0 24px; display: flex;
   justify-content: space-between; align-items: center;
-  height: 58px; box-shadow: 0 2px 10px rgba(0,0,0,0.25);
+  min-height: 58px; flex-wrap: wrap; gap: 6px 12px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.25);
   position: sticky; top: 0; z-index: 200;
 }
 .app-header h1 { font-size: 19px; font-weight: 700; letter-spacing: 0.3px; }
-.header-btns { display: flex; gap: 8px; }
+.header-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 /* ── BUTTONS ── */
 .btn {
@@ -314,6 +315,59 @@ body.link-view .preview-toolbar .link-hide { display: none; }
   .wo-info td { font-size: 8pt; padding: 3px 4px; }
   .wo-info td:not(.lbl) { overflow-wrap: anywhere; }
   .wo-info .lbl { white-space: normal; width: auto; }
+}
+
+/* ── PHONES ── */
+@media (max-width: 620px) {
+  .app-header { padding: 8px 12px; }
+  .app-header h1 { font-size: 17px; }
+  .signed-in-as { display: none; }
+  .header-btns { width: 100%; }
+  .header-btns .btn { flex: 1; min-height: 40px; padding: 8px 6px; }
+  .main-content { margin: 12px auto; padding: 0 8px 24px; }
+  .form-card-header { padding: 14px 16px; gap: 10px; }
+  .form-body { padding: 16px; }
+  .form-section { margin-bottom: 20px; padding-bottom: 20px; }
+  .form-group label { font-size: 13px; }
+  /* 16px stops phones zooming in when a field is tapped */
+  .form-group input, .form-group select, .form-group textarea,
+  .signin-panel input, .staff-row input, #historySearch, .email-meta-val, #emailBodyTA { font-size: 16px; }
+  .form-group input, .form-group select, .signin-panel input, #historySearch, .email-meta-val { min-height: 44px; }
+  .checkbox-label { min-height: 44px; font-size: 14px; width: 100%; }
+  .btn { min-height: 44px; }
+  .close-btn { min-width: 44px; min-height: 44px; }
+  .generate-bar { position: sticky; bottom: 0; padding: 10px 12px; z-index: 5; box-shadow: 0 -2px 10px rgba(0,0,0,0.08); }
+  .generate-bar .btn { flex: 1; }
+  .preview-toolbar { flex-wrap: wrap; padding: 8px; }
+  .preview-toolbar .btn { flex: 1 1 calc(50% - 8px); }
+  .settings-overlay { padding: 0; }
+  .settings-panel { width: 100% !important; max-height: 100vh; max-height: 100dvh; height: 100%; border-radius: 0; }
+  .settings-header { padding: 10px 12px 10px 16px; }
+  .settings-body { padding: 16px; }
+  .staff-row { grid-template-columns: 1fr 1fr !important; }
+  .staff-row input[type=email] { grid-column: 1 / -1; }
+  .email-overlay { padding: 0; align-items: stretch; }
+  .email-modal { max-height: 100vh; max-height: 100dvh; height: 100%; border-radius: 0; }
+  .email-modal-header { border-radius: 0; padding: 8px 8px 8px 16px; }
+  .email-meta { padding: 12px 16px; }
+  .email-meta-row { flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+  .email-meta-label { min-width: 0; width: 100%; font-size: 13px; }
+  .email-meta-val { width: 100%; flex: 1 1 100%; }
+  .email-body-wrap { padding: 12px 16px; }
+  #emailBodyTA { min-height: 320px; }
+  .email-modal-footer { border-radius: 0; padding: 10px 12px; position: sticky; bottom: 0; }
+  .email-modal-footer .btn { flex: 1 1 calc(50% - 4px); }
+  .email-modal-footer .btn-primary { flex-basis: 100%; }
+  .toast { left: 16px; right: 16px; bottom: 16px; text-align: center; }
+  /* History as cards, one per Work Order */
+  .history-table thead { display: none; }
+  .history-table, .history-table tbody, .history-table tr, .history-table td { display: block; width: 100%; }
+  .history-table tr { border: 1px solid #e2e8f0 !important; border-radius: 8px; margin-bottom: 10px; padding: 8px 4px; background: white !important; }
+  .history-table td { padding: 3px 10px !important; text-align: left !important; white-space: normal !important; }
+  .history-table td[data-label]:not([data-label=""])::before { content: attr(data-label); display: inline-block; width: 7.5em; vertical-align: top; color: #6b7280; font-size: 12px; font-weight: 600; }
+  .history-table td:empty { display: none; }
+  .history-table td:last-child { padding-top: 8px !important; }
+  .history-table td:last-child button { min-height: 40px; padding: 6px 12px !important; font-size: 13px !important; }
 }
 </style>
 </head>
@@ -751,7 +805,7 @@ body.link-view .preview-toolbar .link-hide { display: none; }
       </div>
       <input type="search" id="historySearch" aria-label="Search Work Orders" placeholder="Search by Work Order Number, Subcontractor or Site" oninput="onHistorySearch()">
       <div id="historyTableWrap" style="overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <table class="history-table" style="width:100%;border-collapse:collapse;font-size:13px;">
           <thead>
             <tr style="background:#f4f7ff;border-bottom:2px solid #e2e8f0;">
               <th style="padding:8px 10px;text-align:left;color:#1a3a5c;white-space:nowrap;">WO #</th>
@@ -1285,14 +1339,14 @@ function renderHistory() {
   empty.style.display = 'none';
   tbody.innerHTML = H.map((r,i) => `
     <tr style="border-bottom:1px solid #f0f2f6;${i%2===0?'background:#fafbff':''}">
-      <td style="padding:8px 10px;font-weight:700;color:#1a3a5c;">#${r.woNum}</td>
-      <td style="padding:8px 10px;white-space:nowrap;">${r.date}${r.status === 'Sent' ? `<div style="font-size:11px;color:#15803d;font-weight:600;">Sent${r.sentAt ? ' ' + h(new Date(r.sentAt).toLocaleDateString('en-AU')) : ''}</div>` : ''}</td>
-      <td style="padding:8px 10px;">${h(r.subName)}</td>
-      <td style="padding:8px 10px;">${h(r.siteName)}</td>
-      <td style="padding:8px 10px;">${h(r.pm)}</td>
-      <td style="padding:8px 10px;color:#6b7280;">${h(r.issuedBy)}</td>
-      <td style="padding:8px 10px;text-align:right;font-weight:600;">${h(r.total)}</td>
-      <td style="padding:8px 10px;text-align:center;white-space:nowrap;">
+      <td data-label="WO #" style="padding:8px 10px;font-weight:700;color:#1a3a5c;">#${r.woNum}</td>
+      <td data-label="Date" style="padding:8px 10px;white-space:nowrap;">${r.date}${r.status === 'Sent' ? `<div style="font-size:11px;color:#15803d;font-weight:600;">Sent${r.sentAt ? ' ' + h(new Date(r.sentAt).toLocaleDateString('en-AU')) : ''}</div>` : ''}</td>
+      <td data-label="Subcontractor" style="padding:8px 10px;">${h(r.subName)}</td>
+      <td data-label="Site" style="padding:8px 10px;">${h(r.siteName)}</td>
+      <td data-label="P.M." style="padding:8px 10px;">${h(r.pm)}</td>
+      <td data-label="Issued by" style="padding:8px 10px;color:#6b7280;">${h(r.issuedBy)}</td>
+      <td data-label="Total" style="padding:8px 10px;text-align:right;font-weight:600;">${h(r.total)}</td>
+      <td data-label="" style="padding:8px 10px;text-align:center;white-space:nowrap;">
         ${isCompleteRecord(r)
           ? `<button onclick="viewFromHistory(${i})" style="font-size:11px;padding:3px 8px;background:#1a3a5c;border:none;border-radius:4px;cursor:pointer;color:white;font-weight:600;">View</button>`
           : `<span style="font-size:11px;color:#9ca3af;">Incomplete record</span>`}
