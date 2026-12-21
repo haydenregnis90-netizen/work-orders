@@ -59,6 +59,7 @@ async function signUpStaff(page) {
 // Fills in the fields a Work Order needs before it can be generated.
 async function fillWorkOrder(page, fields = {}) {
   const values = {
+    jobNo: '303',
     subName: 'Coolair Services',
     siteName: 'Harbour View Hotel',
     siteAddr: '1 Example Street, Newcastle NSW 2300',

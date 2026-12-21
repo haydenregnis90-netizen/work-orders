@@ -286,6 +286,34 @@ revoke all on function public.set_work_order_link_revoked(int, boolean)   from p
 grant execute on function public.work_order_for_link(text)                to anon, authenticated;
 grant execute on function public.set_work_order_link_revoked(int, boolean) to authenticated;
 
+-- Logs a Work Order as sent: "Download PDF & Open Outlook" calls this, and
+-- History shows the status and date.
+create or replace function public.mark_work_order_sent(p_number int)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sent timestamptz := now();
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in to mark a Work Order as sent';
+  end if;
+  update work_orders
+     set record = record || jsonb_build_object('status', 'Sent', 'sentAt', sent),
+         updated_at = now()
+   where number = p_number;
+  if not found then
+    raise exception 'There is no Work Order %', p_number;
+  end if;
+  return sent;
+end;
+$$;
+
+revoke all on function public.mark_work_order_sent(int) from public, anon;
+grant execute on function public.mark_work_order_sent(int) to authenticated;
+
 -- ─────────────────────────────────────────────────────────────────────────
 -- Attachments on the link page (#17, docs/adr/0003).
 
