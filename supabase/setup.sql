@@ -286,8 +286,8 @@ revoke all on function public.set_work_order_link_revoked(int, boolean)   from p
 grant execute on function public.work_order_for_link(text)                to anon, authenticated;
 grant execute on function public.set_work_order_link_revoked(int, boolean) to authenticated;
 
--- Logs a Work Order as sent: "Download PDF & Open Outlook" calls this, and
--- History shows the status and date.
+-- Logs a Work Order as sent, once Outlook has accepted the email or staff say
+-- they sent it. History shows the status and date.
 create or replace function public.mark_work_order_sent(p_number int)
 returns timestamptz
 language plpgsql

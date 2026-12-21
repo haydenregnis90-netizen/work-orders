@@ -1,9 +1,14 @@
 // Shared helpers for driving the Work Order Generator the way a Project Manager does.
 
 // Served by tests/serve.js, started by playwright.config.js.
+const path = require('path');
 const APP_URL = 'http://localhost:4173/index.html';
 const TEST_PROJECT = require('./test-project');
 const SUPABASE_LIBRARY = require.resolve('@supabase/supabase-js/dist/umd/supabase.js');
+const PDF_LIBRARIES = {
+  'jspdf.umd.min.js': path.join(__dirname, '../node_modules/jspdf/dist/jspdf.umd.min.js'),
+  'html2canvas.min.js': path.join(__dirname, '../node_modules/html2canvas/dist/html2canvas.min.js'),
+};
 
 // Opens the app in a fresh page, connected to the test Supabase project.
 //
@@ -15,16 +20,19 @@ const SUPABASE_LIBRARY = require.resolve('@supabase/supabase-js/dist/umd/supabas
 // By default it signs up a new throwaway staff login, empties the test
 // database so Work Orders start again at 1001, and reloads signed in. Pass
 // { reset: false } for a second staff member in the same test, or
-// { signedIn: false } to stay on the sign-in screen.
-async function openApp(page, { signedIn = true, reset = true } = {}) {
+// { signedIn: false } to stay on the sign-in screen. { config } adds to the
+// app's config, and { pdf: true } serves the PDF libraries from node_modules.
+async function openApp(page, { signedIn = true, reset = true, config = {}, pdf = false } = {}) {
   await page.addInitScript(config => {
     Object.defineProperty(window, 'WO_CONFIG', { value: config, writable: false });
-  }, TEST_PROJECT);
+  }, { ...TEST_PROJECT, ...config });
   await page.route(/^https?:\/\//, route => {
     const url = route.request().url();
     if (url.startsWith('https://cdn.jsdelivr.net/npm/@supabase/supabase-js')) {
       return route.fulfill({ path: SUPABASE_LIBRARY, contentType: 'application/javascript' });
     }
+    const library = pdf && PDF_LIBRARIES[url.split('/').pop()];
+    if (library) return route.fulfill({ path: library, contentType: 'application/javascript' });
     if (url.startsWith(TEST_PROJECT.supabaseUrl) || url.startsWith('http://localhost:4173/')) return route.continue();
     return route.abort();
   });

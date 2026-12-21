@@ -862,9 +862,12 @@ body.link-view .preview-toolbar .link-hide { display: none; }
       <textarea id="emailBodyTA"></textarea>
     </div>
     <div class="email-modal-footer">
+      <div id="emailStatus" role="status" style="display:none;flex:1 0 100%;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5;"></div>
       <button class="btn btn-secondary" onclick="closeEmailModal()">Close</button>
       <button class="btn" style="background:#374151;color:white;" onclick="copyEmailBody()">📋 Copy Body</button>
-      <button class="btn btn-primary" onclick="openOutlook()">📨 Download PDF &amp; Open Outlook</button>
+      <button class="btn btn-success" id="markSentBtn" onclick="markSentByHand()" style="display:none;">✓ I've sent it</button>
+      <button class="btn btn-primary" id="openOutlookBtn" onclick="openOutlook()">📨 Download PDF &amp; Open Outlook</button>
+      <button class="btn btn-primary" id="sendEmailBtn" onclick="sendWorkOrderEmail()" style="display:none;">📨 Send email with PDF</button>
     </div>
   </div>
 </div>
@@ -2159,22 +2162,29 @@ function pdfFilename(r) {
 
 // Draws the Work Order with jsPDF's HTML renderer, which writes real,
 // selectable text rather than a picture of the page.
-function downloadPDF() {
-  const el = document.getElementById('wo-document');
+async function downloadPDF() {
   const filename = pdfFilename(previewRecord);
-  if (!window.jspdf || !window.html2canvas) {
+  if (!pdfMakerLoaded()) {
     toast('The PDF maker did not load. Check your connection and reload the page.');
-    return Promise.resolve(false);
+    return false;
   }
+  (await makePDF()).save(filename);
+  return true;
+}
+function pdfMakerLoaded() {
+  return !!(window.jspdf && window.html2canvas);
+}
+function makePDF() {
+  const el = document.getElementById('wo-document');
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   doc.setProperties({ title: `Work Order ${previewRecord ? previewRecord.woNum : S.currentWO}` });
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     doc.html(el, {
       x: 0, y: 0, width: 210, windowWidth: el.scrollWidth || 794,
       autoPaging: 'text', margin: [0, 0, 8, 0],
       html2canvas: { useCORS: true, logging: false },
-      callback: d => { d.save(filename); resolve(true); },
-    });
+      callback: resolve,
+    }).catch(reject);
   });
 }
 function closePreview() {
@@ -2294,6 +2304,18 @@ ${sigLines}`;
   document.getElementById('em_subject').value = `Work order ${woNum} – Job #${r.jobNo || ''} ${r.siteName || siteName}`.replace(/\s+/g, ' ').trim();
   document.getElementById('emailBodyTA').value = body;
 
+  const canSend = !!outlookClientId();
+  const sendBtn = document.getElementById('sendEmailBtn');
+  sendBtn.style.display = canSend ? '' : 'none';
+  sendBtn.textContent = r.status === 'Sent' ? '📨 Send again with PDF' : '📨 Send email with PDF';
+  const outlookBtn = document.getElementById('openOutlookBtn');
+  outlookBtn.className = canSend ? 'btn btn-secondary' : 'btn btn-primary';
+  outlookBtn.textContent = canSend ? 'Use Outlook instead' : '📨 Download PDF & Open Outlook';
+  document.getElementById('markSentBtn').style.display = 'none';
+  showEmailStatus('');
+  // Load Microsoft's sign-in now, so its window can open as soon as Send is pressed.
+  if (canSend) loadOutlookSignIn().catch(() => {});
+
   document.getElementById('emailOverlay').classList.add('active');
 }
 
@@ -2316,22 +2338,173 @@ function copyEmailBody() {
   }
 }
 
-async function openOutlook() {
-  // 1. Download the PDF first
-  downloadPDF();
-  // 2. Build Outlook Web compose URL (works for Microsoft 365 / Outlook.com)
-  const to      = document.getElementById('em_to').value;
-  const bcc     = [document.getElementById('em_bcc').value, document.getElementById('em_bcc2').value]
-    .join(';').split(/[;,\s]+/).filter(Boolean).filter((a, i, all) => all.indexOf(a) === i).join(';');
+// The addresses typed in some email fields, without repeats.
+function emailAddresses(...ids) {
+  const seen = new Set();
+  return ids.map(id => document.getElementById(id).value).join(';').split(/[;,\s]+/)
+    .filter(a => a && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+}
+
+function showEmailStatus(message, kind) {
+  const el = document.getElementById('emailStatus');
+  const [background, color] = { ok: ['#dcfce7', '#166534'], bad: ['#fee2e2', '#991b1b'] }[kind] || ['#e8f4ff', '#1e3a5f'];
+  Object.assign(el.style, { display: message ? 'block' : 'none', background, color });
+  el.textContent = message;
+}
+
+// Logs a Work Order as sent in the shared history.
+async function logSent(record) {
+  const { error } = await db.rpc('mark_work_order_sent', { p_number: record.woNum });
+  if (error) return false;
+  record.status = 'Sent';
+  loadHistory();
+  return true;
+}
+
+// ── Sending from the staff member's own mailbox (docs/adr/0004) ──
+const OUTLOOK_SCOPES = ['Mail.Send'];
+const MAX_EMAIL_PDF_BYTES = 2.9 * 1024 * 1024; // Microsoft refuses larger attachments sent this way
+
+function outlookClientId() {
+  return (window.WO_CONFIG && window.WO_CONFIG.outlookClientId) || '';
+}
+
+let outlookSignIn = null;
+function loadOutlookSignIn() {
+  if (!outlookSignIn) {
+    outlookSignIn = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'vendor/msal/msal-browser.min.js';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("Outlook sign-in didn't load. Check your internet connection and try again."));
+      document.head.appendChild(script);
+    }).then(async () => {
+      const app = new window.msal.PublicClientApplication({
+        auth: {
+          clientId: outlookClientId(),
+          authority: `https://login.microsoftonline.com/${window.WO_CONFIG.outlookTenant || 'organizations'}`,
+          redirectUri: new URL('outlook-signin.html', location.origin + location.pathname).href,
+        },
+        cache: { cacheLocation: 'localStorage' },
+      });
+      await app.initialize();
+      return app;
+    });
+    outlookSignIn.catch(() => { outlookSignIn = null; });
+  }
+  return outlookSignIn;
+}
+
+// Permission to send as the signed-in staff member, asking them to sign in to
+// Microsoft only when needed.
+async function outlookAccess() {
+  const app = await loadOutlookSignIn();
+  const email = (currentUser.email || '').toLowerCase();
+  const account = app.getAllAccounts().find(a => (a.username || '').toLowerCase() === email);
+  if (account) {
+    try {
+      return await app.acquireTokenSilent({ scopes: OUTLOOK_SCOPES, account });
+    } catch (e) { /* the sign-in has expired: ask again below */ }
+  }
+  return app.acquireTokenPopup({ scopes: OUTLOOK_SCOPES, loginHint: currentUser.email });
+}
+
+function outlookSignInProblem(e) {
+  const code = `${e.errorCode || ''} ${e.message || ''}`;
+  if (/popup_window_error|empty_window_error/.test(code)) return 'Your browser blocked the Microsoft sign-in window. Allow pop-ups for this site, then press Send again.';
+  if (/user_cancelled|access_denied|timed_out|timeout/.test(code)) return "The Microsoft sign-in wasn't finished. Press Send to try again.";
+  return `Outlook sign-in didn't work: ${e.message || e}`;
+}
+
+let sendingEmail = false;
+async function sendWorkOrderEmail() {
+  if (sendingEmail) return;
+  const record = previewRecord;
+  const to = emailAddresses('em_to');
+  const bcc = emailAddresses('em_bcc', 'em_bcc2').filter(a => !to.some(t => t.toLowerCase() === a.toLowerCase()));
+  const notAnEmail = [...to, ...bcc].find(a => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a));
+  if (!to.length) return showEmailStatus("Add the Subcontractor's email address first.", 'bad');
+  if (notAnEmail) return showEmailStatus(`"${notAnEmail}" isn't an email address.`, 'bad');
+  if (!pdfMakerLoaded()) return showEmailStatus('The PDF maker did not load. Check your connection and reload the page. Nothing was sent.', 'bad');
+  // Read now, so changes made while it sends can't alter the email.
   const subject = document.getElementById('em_subject').value;
-  const body    = document.getElementById('emailBodyTA').value;
-  const url = `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(to)}${bcc ? `&bcc=${encodeURIComponent(bcc)}` : ''}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const text = document.getElementById('emailBodyTA').value;
+
+  sendingEmail = true;
+  const button = document.getElementById('sendEmailBtn');
+  button.disabled = true;
+  let asked = false; // whether Outlook may have been asked to send it
+  try {
+    showEmailStatus('Signing in to Outlook…');
+    let access;
+    try { access = await outlookAccess(); }
+    catch (e) { throw new Error(`${outlookSignInProblem(e)} Nothing was sent.`); }
+
+    showEmailStatus('Making the PDF and sending…');
+    let pdf;
+    try { pdf = (await makePDF()).output('datauristring').split('base64,')[1]; }
+    catch (e) { throw new Error("The PDF couldn't be made. Nothing was sent."); }
+    if (pdf.length * 3 / 4 > MAX_EMAIL_PDF_BYTES) throw new Error('The PDF is too big to send from here. Use Outlook instead. Nothing was sent.');
+
+    asked = true;
+    const response = await fetch('https://graph.microsoft.com/v1.0/me/sendMail', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${access.accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: {
+          subject,
+          body: { contentType: 'Text', content: text },
+          toRecipients: to.map(address => ({ emailAddress: { address } })),
+          bccRecipients: bcc.map(address => ({ emailAddress: { address } })),
+          attachments: [{
+            '@odata.type': '#microsoft.graph.fileAttachment',
+            name: pdfFilename(record), contentType: 'application/pdf', contentBytes: pdf,
+          }],
+        },
+        saveToSentItems: true,
+      }),
+    });
+    if (!response.ok) {
+      asked = false;
+      const problem = await response.json().catch(() => ({}));
+      throw new Error(`Outlook didn't send it: ${(problem.error && problem.error.message) || `error ${response.status}`}. Nothing was sent.`);
+    }
+
+    const from = (access.account && access.account.username) || currentUser.email;
+    const logged = await logSent(record).catch(() => false);
+    button.textContent = '📨 Send again with PDF';
+    showEmailStatus(`Sent to ${to.join(', ')} from ${from}, with the PDF attached.${logged ? '' : " History couldn't be updated, so it won't show as sent there."}`, 'ok');
+  } catch (e) {
+    showEmailStatus(asked
+      ? "The connection dropped while sending, so it may or may not have gone. Check Sent Items in Outlook before sending again."
+      : e.message, 'bad');
+  } finally {
+    sendingEmail = false;
+    button.disabled = false;
+  }
+}
+
+// The fallback: opens a pre-filled email in Outlook on the web. The PDF has to
+// be attached and the email sent by hand, so it isn't logged as sent until
+// staff say it was.
+function openOutlook() {
+  downloadPDF();
+  const enc = encodeURIComponent;
+  const to  = document.getElementById('em_to').value;
+  const bcc = emailAddresses('em_bcc', 'em_bcc2').join(';');
+  const url = `https://outlook.office.com/mail/deeplink/compose?to=${enc(to)}${bcc ? `&bcc=${enc(bcc)}` : ''}&subject=${enc(document.getElementById('em_subject').value)}&body=${enc(document.getElementById('emailBodyTA').value)}`;
   window.open(url, '_blank');
-  toast('📎 PDF downloaded — attach it in Outlook before sending!');
-  // 3. Log it as sent
-  if (previewRecord && db && currentUser) {
-    const { error } = await db.rpc('mark_work_order_sent', { p_number: previewRecord.woNum });
-    if (!error) { previewRecord.status = 'Sent'; loadHistory(); }
+  showEmailStatus("Not sent yet. In Outlook, attach the downloaded PDF and press Send, then come back and press \"I've sent it\".");
+  document.getElementById('markSentBtn').style.display = '';
+}
+
+async function markSentByHand() {
+  if (!previewRecord || !db || !currentUser) return;
+  if (await logSent(previewRecord)) {
+    document.getElementById('markSentBtn').style.display = 'none';
+    showEmailStatus('Logged as sent.', 'ok');
+  } else {
+    showEmailStatus("History couldn't be updated. Check your internet connection and try again.", 'bad');
   }
 }
 

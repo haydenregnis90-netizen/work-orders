@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Signing in to Outlook</title>
+<!-- Microsoft sends staff back to this page after they sign in to send a Work
+     Order email. It passes the result to the app's window and closes. -->
+<script src="vendor/msal/msal-redirect-bridge.min.js"></script>
+</head>
+<body>
+<p style="font-family:'Segoe UI',Arial,sans-serif;padding:24px;">Signing in… You can close this window if it stays open.</p>
+<script>msalRedirectBridge.broadcastResponseToMainFrame().catch(() => {});</script>
+</body>
+</html>
