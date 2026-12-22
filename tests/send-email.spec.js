@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openApp, fillWorkOrder, generate, openHistory } = require('./app');
+const { openApp, fillWorkOrder, generate, openHistory, saveSettings } = require('./app');
 
 // Stands in for Microsoft's sign-in, so no test ever signs in or sends mail.
 const FAKE_SIGN_IN = result => `window.msal = { PublicClientApplication: class {
@@ -44,7 +44,7 @@ async function expectNotLoggedAsSent(page) {
 test('Send emails the Subcontractor with the PDF attached and logs it as sent', async ({ page }) => {
   const sent = await openEmail(page);
   await send(page);
-  await expect(status(page)).toContainText('Sent to sub@example.com from staff-');
+  await expect(status(page)).toContainText('Sent to sub@example.com (Cc admin@summitco.net.au) from staff-');
   expect(sent).toHaveLength(1);
   const { url, message, saveToSentItems } = sent[0];
   expect(url).toBe('https://graph.microsoft.com/v1.0/me/sendMail');
@@ -52,6 +52,7 @@ test('Send emails the Subcontractor with the PDF attached and logs it as sent', 
   expect(message.subject).toBe('Work order 1001 – Job #303 Harbour View Hotel');
   expect(message.body.content).toContain('WO: 1001');
   expect(message.toRecipients.map(r => r.emailAddress.address)).toEqual(['sub@example.com']);
+  expect(message.ccRecipients.map(r => r.emailAddress.address)).toEqual(['admin@summitco.net.au']);
   expect(message.bccRecipients.map(r => r.emailAddress.address)).toEqual(['office@example.com', 'job@example.com']);
   expect(message.attachments).toHaveLength(1);
   expect(message.attachments[0].name).toMatch(/^WorkOrder_1001_Job303_.*\.pdf$/);
@@ -115,4 +116,23 @@ test("\"I've sent it\" logs the Work Order as sent", async ({ page }) => {
   await page.getByRole('button', { name: /Open Outlook/ }).click();
   await page.getByRole('button', { name: /I've sent it/ }).click();
   await expect(status(page)).toContainText('Logged as sent');
+});
+
+test('the Cc addresses come from Settings, and nobody gets the email twice', async ({ page }) => {
+  const sent = await openEmail(page);
+  await page.locator('.email-modal').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /Back to Edit/ }).click();
+  await page.getByRole('button', { name: /Settings/ }).first().click();
+  await expect(page.locator('#s_emailCc')).toHaveValue('admin@summitco.net.au');
+  await page.locator('#s_emailCc').fill('one@example.com, two@example.com, sub@example.com');
+  await saveSettings(page);
+  await generate(page);
+  await page.getByRole('button', { name: /Generate Email/ }).click();
+  await expect(page.locator('#em_cc')).toHaveValue('one@example.com, two@example.com, sub@example.com');
+  await page.locator('#em_bcc').fill('TWO@example.com');
+  await send(page);
+  await expect(status(page)).toContainText('Sent to sub@example.com');
+  const { message } = sent[0];
+  expect(message.ccRecipients.map(r => r.emailAddress.address)).toEqual(['one@example.com', 'two@example.com']);
+  expect(message.bccRecipients).toEqual([]);
 });

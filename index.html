@@ -440,8 +440,12 @@ body.link-view .preview-toolbar .link-hide { display: none; }
             <input type="email" id="s_email1" placeholder="accounts@yourcompany.com.au">
           </div>
           <div class="form-group">
-            <label>Service CC Email</label>
+            <label for="s_email2">Work Order Bcc Email</label>
             <input type="email" id="s_email2" placeholder="service@yourcompany.com.au">
+          </div>
+          <div class="form-group full">
+            <label for="s_emailCc">Work Order Cc Emails <span style="font-weight:400;color:#9ca3af;">(the Subcontractor can see these; separate them with commas)</span></label>
+            <input type="text" id="s_emailCc" inputmode="email" autocapitalize="off" placeholder="office@yourcompany.com.au">
           </div>
           <div class="form-group full">
             <label for="s_publicUrl">Web Address of This App <span style="font-weight:400;color:#9ca3af;">(used for the Work Order link)</span></label>
@@ -845,8 +849,12 @@ body.link-view .preview-toolbar .link-hide { display: none; }
         <input type="email" class="email-meta-val" id="em_to" placeholder="subcontractor@email.com">
       </div>
       <div class="email-meta-row">
+        <label class="email-meta-label" for="em_cc">Cc:</label>
+        <input type="text" class="email-meta-val" id="em_cc" inputmode="email" autocapitalize="off" placeholder="Work Order Cc Emails from Settings">
+      </div>
+      <div class="email-meta-row">
         <label class="email-meta-label" for="em_bcc">Bcc:</label>
-        <input type="text" class="email-meta-val" id="em_bcc" placeholder="Service CC Email from Settings">
+        <input type="text" class="email-meta-val" id="em_bcc" placeholder="Work Order Bcc Email from Settings">
       </div>
       <div class="email-meta-row">
         <label class="email-meta-label" for="em_bcc2">Extra Bcc:</label>
@@ -879,6 +887,7 @@ body.link-view .preview-toolbar .link-hide { display: none; }
 let S = {
   name: '', abn: '', phone: '', website: '',
   email1: '', email2: '', offices: '',
+  emailCc: 'admin@summitco.net.au',
   logo: '', startWO: 1001, currentWO: 1001,
   terms: '',
   sigName: '', sigPhone: '', sigEmail: '',
@@ -1456,6 +1465,7 @@ async function openSettings() {
   document.getElementById('s_website').value  = S.website;
   document.getElementById('s_email1').value   = S.email1;
   document.getElementById('s_email2').value   = S.email2;
+  document.getElementById('s_emailCc').value  = S.emailCc;
   document.getElementById('s_offices').value  = S.offices;
   document.getElementById('s_startWO').value  = S.startWO;
   document.getElementById('s_currentWO').value = S.currentWO;
@@ -1514,6 +1524,7 @@ async function saveSettings() {
   S.website = document.getElementById('s_website').value.trim();
   S.email1  = document.getElementById('s_email1').value.trim();
   S.email2  = document.getElementById('s_email2').value.trim();
+  S.emailCc = document.getElementById('s_emailCc').value.trim();
   S.offices = document.getElementById('s_offices').value.trim();
   S.terms    = document.getElementById('s_terms').value;
   S.sigName  = document.getElementById('s_sigName').value.trim();
@@ -2299,6 +2310,7 @@ Regards,
 ${sigLines}`;
 
   document.getElementById('em_to').value      = subEmail;
+  document.getElementById('em_cc').value      = S.emailCc || '';
   document.getElementById('em_bcc').value     = S.email2 || '';
   document.getElementById('em_bcc2').value    = '';
   document.getElementById('em_subject').value = `Work order ${woNum} – Job #${r.jobNo || ''} ${r.siteName || siteName}`.replace(/\s+/g, ' ').trim();
@@ -2343,6 +2355,13 @@ function emailAddresses(...ids) {
   const seen = new Set();
   return ids.map(id => document.getElementById(id).value).join(';').split(/[;,\s]+/)
     .filter(a => a && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+}
+
+// The Cc and Bcc addresses, leaving out anyone already getting the email.
+function emailCopies(to) {
+  const without = (list, others) => list.filter(a => !others.some(o => o.toLowerCase() === a.toLowerCase()));
+  const cc = without(emailAddresses('em_cc'), to);
+  return { cc, bcc: without(emailAddresses('em_bcc', 'em_bcc2'), [...to, ...cc]) };
 }
 
 function showEmailStatus(message, kind) {
@@ -2421,8 +2440,8 @@ async function sendWorkOrderEmail() {
   if (sendingEmail) return;
   const record = previewRecord;
   const to = emailAddresses('em_to');
-  const bcc = emailAddresses('em_bcc', 'em_bcc2').filter(a => !to.some(t => t.toLowerCase() === a.toLowerCase()));
-  const notAnEmail = [...to, ...bcc].find(a => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a));
+  const { cc, bcc } = emailCopies(to);
+  const notAnEmail = [...to, ...cc, ...bcc].find(a => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a));
   if (!to.length) return showEmailStatus("Add the Subcontractor's email address first.", 'bad');
   if (notAnEmail) return showEmailStatus(`"${notAnEmail}" isn't an email address.`, 'bad');
   if (!pdfMakerLoaded()) return showEmailStatus('The PDF maker did not load. Check your connection and reload the page. Nothing was sent.', 'bad');
@@ -2455,6 +2474,7 @@ async function sendWorkOrderEmail() {
           subject,
           body: { contentType: 'Text', content: text },
           toRecipients: to.map(address => ({ emailAddress: { address } })),
+          ccRecipients: cc.map(address => ({ emailAddress: { address } })),
           bccRecipients: bcc.map(address => ({ emailAddress: { address } })),
           attachments: [{
             '@odata.type': '#microsoft.graph.fileAttachment',
@@ -2473,7 +2493,7 @@ async function sendWorkOrderEmail() {
     const from = (access.account && access.account.username) || currentUser.email;
     const logged = await logSent(record).catch(() => false);
     button.textContent = '📨 Send again with PDF';
-    showEmailStatus(`Sent to ${to.join(', ')} from ${from}, with the PDF attached.${logged ? '' : " History couldn't be updated, so it won't show as sent there."}`, 'ok');
+    showEmailStatus(`Sent to ${to.join(', ')}${cc.length ? ` (Cc ${cc.join(', ')})` : ''} from ${from}, with the PDF attached.${logged ? '' : " History couldn't be updated, so it won't show as sent there."}`, 'ok');
   } catch (e) {
     showEmailStatus(asked
       ? "The connection dropped while sending, so it may or may not have gone. Check Sent Items in Outlook before sending again."
@@ -2491,8 +2511,10 @@ function openOutlook() {
   downloadPDF();
   const enc = encodeURIComponent;
   const to  = document.getElementById('em_to').value;
-  const bcc = emailAddresses('em_bcc', 'em_bcc2').join(';');
-  const url = `https://outlook.office.com/mail/deeplink/compose?to=${enc(to)}${bcc ? `&bcc=${enc(bcc)}` : ''}&subject=${enc(document.getElementById('em_subject').value)}&body=${enc(document.getElementById('emailBodyTA').value)}`;
+  const copies = emailCopies(emailAddresses('em_to'));
+  const cc  = copies.cc.join(';');
+  const bcc = copies.bcc.join(';');
+  const url = `https://outlook.office.com/mail/deeplink/compose?to=${enc(to)}${cc ? `&cc=${enc(cc)}` : ''}${bcc ? `&bcc=${enc(bcc)}` : ''}&subject=${enc(document.getElementById('em_subject').value)}&body=${enc(document.getElementById('emailBodyTA').value)}`;
   window.open(url, '_blank');
   showEmailStatus("Not sent yet. In Outlook, attach the downloaded PDF and press Send, then come back and press \"I've sent it\".");
   document.getElementById('markSentBtn').style.display = '';
