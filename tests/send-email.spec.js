@@ -61,7 +61,7 @@ test('Send emails the Subcontractor with the PDF attached and logs it as sent', 
   expect(pdf.length).toBeGreaterThan(5000);
 
   await page.locator('.email-modal').getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: /Back to Edit/ }).click();
+  await page.getByRole('button', { name: /Start next Work Order/ }).click();
   await expect((await openHistory(page)).getByRole('row', { name: /#1001/ })).toContainText('Sent');
 });
 
@@ -135,4 +135,48 @@ test('the Cc addresses come from Settings, and nobody gets the email twice', asy
   const { message } = sent[0];
   expect(message.ccRecipients.map(r => r.emailAddress.address)).toEqual(['one@example.com', 'two@example.com']);
   expect(message.bccRecipients).toEqual([]);
+});
+
+test('sending uses up the number, and the next Work Order starts fresh', async ({ page }) => {
+  await openEmail(page);
+  await send(page);
+  await expect(status(page)).toContainText('Sent to sub@example.com');
+  await page.locator('.email-modal').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /Start next Work Order/ }).click();
+  await expect(page.locator('#f_jobNo')).toHaveValue('');
+  await expect(page.locator('#f_scope')).toHaveValue('');
+  await expect(page.locator('#woBadge')).toContainText('1002');
+
+  await fillWorkOrder(page, { jobNo: '307', siteName: 'Riverside Club' });
+  await generate(page);
+  await expect(page.locator('#wo-document')).toContainText('WORK ORDER NO. 1002');
+  await page.getByRole('button', { name: /Back to Edit/ }).click();
+  await expect(page.locator('#f_jobNo')).toHaveValue('307');
+  const history = await openHistory(page);
+  await expect(history.getByRole('row', { name: /#1001/ })).toContainText('Harbour View Hotel');
+  await expect(history.getByRole('row', { name: /#1002/ })).toContainText('Riverside Club');
+});
+
+test('a Work Order sent in one tab is not overwritten from another', async ({ page, context }) => {
+  await openEmail(page);
+  const other = await context.newPage();
+  await openApp(other, { signedIn: false });
+  await other.locator('body.signed-in').waitFor();
+  await send(page);
+  await expect(status(page)).toContainText('Sent to sub@example.com');
+  await fillWorkOrder(other, { siteName: 'Riverside Club' });
+  await generate(other);
+  await expect(other.locator('#wo-document')).toContainText('WORK ORDER NO. 1002');
+});
+
+test('closing a sent Work Order opened from History keeps the form being filled in', async ({ page }) => {
+  await openEmail(page);
+  await send(page);
+  await expect(status(page)).toContainText('Sent to sub@example.com');
+  await page.locator('.email-modal').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /Start next Work Order/ }).click();
+  await page.locator('#f_jobNo').fill('555');
+  await (await openHistory(page)).getByRole('row', { name: /#1001/ }).getByRole('button', { name: /View/ }).click();
+  await page.getByRole('button', { name: /Back to Edit/ }).click();
+  await expect(page.locator('#f_jobNo')).toHaveValue('555');
 });

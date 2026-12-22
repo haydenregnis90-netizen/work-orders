@@ -44,8 +44,8 @@ grant select on public.work_order_counter, public.work_orders to authenticated;
 
 -- Issues a Work Order and returns its number.
 -- With p_correct, corrects that Work Order instead (generating again after a
--- typo), but only if the signed-in staff member issued it; otherwise a new
--- number is used.
+-- typo), but only if the signed-in staff member issued it and it hasn't been
+-- sent; otherwise a new number is used.
 create or replace function public.issue_work_order(p_record jsonb, p_correct int default null)
 returns int
 language plpgsql
@@ -62,7 +62,8 @@ begin
   if p_correct is not null then
     update work_orders
        set record = jsonb_set(p_record, '{woNum}', to_jsonb(p_correct)), updated_at = now()
-     where number = p_correct and issued_by = auth.uid();
+     where number = p_correct and issued_by = auth.uid()
+       and coalesce(record ->> 'status', '') <> 'Sent';
     if found then
       return p_correct;
     end if;

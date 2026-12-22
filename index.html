@@ -778,7 +778,7 @@ body.link-view .preview-toolbar .link-hide { display: none; }
 <!-- ████ PREVIEW OVERLAY ████ -->
 <div class="preview-overlay" id="previewOverlay">
   <div class="preview-toolbar">
-    <button class="btn btn-secondary link-hide" onclick="closePreview()">← Back to Edit</button>
+    <button class="btn btn-secondary link-hide" id="backBtn" onclick="leavePreview()">← Back to Edit</button>
     <button class="btn btn-primary" onclick="downloadPDF()">⬇ Download PDF</button>
     <button class="btn" style="background:#555;color:white;" onclick="window.print()">🖨 Print</button>
     <button class="btn issue-only" style="background:#7c3aed;color:white;" onclick="openEmailModal()">✉ Generate Email</button>
@@ -2108,6 +2108,7 @@ function showPreview(record, reprint) {
   document.getElementById('wo-document').innerHTML = renderWorkOrder(record);
   document.getElementById('previewOverlay').classList.toggle('reprint', !!reprint);
   document.getElementById('previewOverlay').classList.add('active');
+  updateBackButton();
   window.scrollTo(0, 0);
 }
 
@@ -2200,6 +2201,19 @@ function makePDF() {
 }
 function closePreview() {
   document.getElementById('previewOverlay').classList.remove('active');
+}
+// Leaving a Work Order that has been sent starts the next one; otherwise the
+// form is kept so it can be corrected.
+function leavePreview() {
+  if (previewIsSent()) newWO();
+  else closePreview();
+}
+function previewIsSent() {
+  const reprint = document.getElementById('previewOverlay').classList.contains('reprint');
+  return !reprint && !!previewRecord && previewRecord.status === 'Sent';
+}
+function updateBackButton() {
+  document.getElementById('backBtn').textContent = previewIsSent() ? '← Start next Work Order' : '← Back to Edit';
 }
 function newWO() {
   S.lastIssuedWO = null;
@@ -2371,11 +2385,23 @@ function showEmailStatus(message, kind) {
   el.textContent = message;
 }
 
+// Uses up a sent Work Order's number, so generating again issues a new Work
+// Order instead of changing the one the Subcontractor has.
+function finishSent(record) {
+  record.status = 'Sent';
+  if (S.lastIssuedWO === record.woNum) {
+    S.lastIssuedWO = null;
+    persist();
+  }
+  updateBackButton();
+  refreshCounter();
+}
+
 // Logs a Work Order as sent in the shared history.
 async function logSent(record) {
   const { error } = await db.rpc('mark_work_order_sent', { p_number: record.woNum });
   if (error) return false;
-  record.status = 'Sent';
+  finishSent(record);
   loadHistory();
   return true;
 }
@@ -2491,6 +2517,7 @@ async function sendWorkOrderEmail() {
     }
 
     const from = (access.account && access.account.username) || currentUser.email;
+    finishSent(record);
     const logged = await logSent(record).catch(() => false);
     button.textContent = '📨 Send again with PDF';
     showEmailStatus(`Sent to ${to.join(', ')}${cc.length ? ` (Cc ${cc.join(', ')})` : ''} from ${from}, with the PDF attached.${logged ? '' : " History couldn't be updated, so it won't show as sent there."}`, 'ok');
